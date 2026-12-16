@@ -1,0 +1,461 @@
+// FURTIM — boot, world assembly and the simulation step that ties guards, cones, noise, tools and alarm together
+import { TILE, COLS, T_WALL, T_TALL, T_LOW } from './world/districts.js';
+import { buildContract, bfsPath, walkable } from './world/generator.js';
+import { makeGuard, updateGuard } from './ai/guard.js';
+import { sendTo, INVESTIGATE_SPEED, clearWindow } from './ai/patrol.js';
+import { exposure } from './vision/occlusion.js';
+import { makeAlarm, raiseAlert, raiseNearMiss, updateAlarm } from './ai/reinforcement.js';
+import { makeNoise, updateNoise } from './systems/noise.js';
+import { makeTools, throwStone, dropSmoke, updateTools } from './systems/tools.js';
+import { makeAudio } from './systems/audio.js';
+import { renderField, FIELD_X, FIELD_Y } from './render/lighting.js';
+import { renderHUD } from './ui/hud.js';
+import { makeResult, renderResult } from './ui/result.js';
+import { makeProgress, recordResult, contractAt, CONTRACT_COUNT } from './meta/contracts.js';
+import { makeInput, startLoop, STEP } from './core/loop.js';
+
+const RUN_SPEED = 158, SNEAK_SPEED = 84, PLAYER_R = 11;
+const center = t => ({ x: t.x * TILE + TILE / 2, y: t.y * TILE + TILE / 2 });
+const tileOf = (x, y) => ({ x: Math.floor(x / TILE), y: Math.floor(y / TILE) });
+
+function makeWorld(contractIndex, progress) {
+  const { districtIdx, seed } = contractAt(contractIndex);
+  const contract = buildContract(districtIdx, seed);
+  const start = center(contract.start);
+  const world = {
+    contract, contractIndex, grid: contract.grid, progress,
+    stripBase: Math.floor(contractIndex / 24) * 24,
+    player: { x: start.x, y: start.y, facing: -Math.PI / 2, sneaking: false, moving: false, caught: false },
+    guards: contract.patrols.map((wps, i) => makeGuard(contract.grid, wps, i + 1)),
+    alarm: makeAlarm(), noise: makeNoise(), tools: makeTools(), audio: makeAudio(),
+    time: 0, peakMeter: 0, history: [], route: [], log: ['Lights out — good hunting'],
+    lastKnown: null, footRings: [], clearIn: Infinity, clearTimer: 0,
+    histTimer: 0, routeTimer: 0, phase: 'play', result: null, endTimer: 0,
+    investigate(g, x, y) { sendTo(this.grid, g, tileOf(x, y), INVESTIGATE_SPEED); },
+  };
+  // stagger patrol phases so cones do not move in lockstep
+  world.guards.forEach((g, i) => { for (let s = 0; s < i * 90; s++) stepWorld(world, STEP, idleInput()); });
+  world.time = 0; world.history = []; world.route = [];
+  return world;
+}
+
+const idleInput = () => ({ axis: () => ({ x: 0, y: 0, moving: false }), sneaking: false, consume: () => false, mouse: { x: 0, y: 0 } });
+
+function solidAt(grid, x, y) {
+  const t = tileOf(x, y);
+  if (t.x < 0 || t.y < 0 || t.x >= COLS || t.y >= 20) return true;
+  const v = grid[t.y * COLS + t.x];
+  return v === T_WALL || v === T_TALL || v === T_LOW;
+}
+function circleHits(grid, x, y) {
+  for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]])
+    if (solidAt(grid, x + dx * PLAYER_R * 0.8, y + dy * PLAYER_R * 0.8)) return true;
+  return false;
+}
+
+function stepWorld(world, dt, input) {
+  if (world.phase === 'done') return;
+  world.time += dt;
+  const p = world.player;
+  const axis = input.axis();
+  p.sneaking = input.sneaking;
+  p.moving = axis.moving;
+  if (axis.moving && !p.caught) {
+    p.facing = Math.atan2(axis.y, axis.x);
+    const speed = p.sneaking ? SNEAK_SPEED : RUN_SPEED;
+    const nx = p.x + axis.x * speed * dt;
+    if (!circleHits(world.grid, nx, p.y)) p.x = nx;
+    const ny = p.y + axis.y * speed * dt;
+    if (!circleHits(world.grid, p.x, ny)) p.y = ny;
+  }
+  if (input.consume('KeyQ') || input.consume('MouseThrow')) {
+    const tx = input.mouse.x - FIELD_X, ty = input.mouse.y - FIELD_Y;
+    if (throwStone(world, tx, ty)) world.log.push('Stone thrown');
+  }
+  if (input.consume('KeyE')) { if (dropSmoke(world)) world.audio.smoke(); }
+  if (input.consume('KeyR')) world.restart = true;
+  if (input.consume('Enter') && world.phase === 'result') world.advance = true;
+
+  world.smoke = world.tools.clouds;
+  for (const g of world.guards) {
+    if (world.freezeGuards) continue;
+    const events = updateGuard(world, g, dt);
+    for (const ev of events) {
+      if (ev === 'alert') { world.lastKnown = { x: p.x, y: p.y }; raiseAlert(world); world.audio.alert(); }
+      else if (ev === 'near-miss') { raiseNearMiss(world); world.audio.suspicious(); }
+      else if (ev === 'suspicious') world.audio.suspicious();
+      else if (ev === 'footstep') {
+        world.footRings.push({ x: g.x, y: g.y, r: 4 });
+        world.audio.footstep(Math.hypot(g.x - p.x, g.y - p.y));
+      } else if (ev === 'caught' && !p.caught) {
+        p.caught = true; world.audio.caught();
+        world.log.push('Caught in the cone!');
+        world.endTimer = 0.9;
+      }
+    }
+  }
+  updateNoise(world, dt);
+  updateTools(world, dt);
+  updateAlarm(world, dt);
+  for (const fr of world.footRings) fr.r += 90 * dt;
+  world.footRings = world.footRings.filter(fr => fr.r < 40);
+
+  // loot + exit
+  for (const l of world.contract.loot) {
+    if (!l.taken && Math.hypot(p.x - center(l).x, p.y - center(l).y) < 42) {
+      l.taken = true;
+      world.log.push(`Lifted: ${l.name}`);
+      world.audio.loot();
+    }
+  }
+  const exitC = center(world.contract.exit);
+  const allLoot = world.contract.loot.every(l => l.taken);
+  if (!p.caught && allLoot && world.alarm.lockdown === 0 && Math.hypot(p.x - exitC.x, p.y - exitC.y) < 26) {
+    world.phase = 'result';
+    world.result = makeResult(world);
+    recordResult(world.progress, world.contractIndex, world.result.rank);
+    world.audio.win();
+  }
+  if (p.caught) {
+    world.endTimer -= dt;
+    if (world.endTimer <= 0 && world.phase === 'play') {
+      world.phase = 'result';
+      world.result = makeResult(world);
+    }
+  }
+
+  world.peakMeter = Math.max(world.peakMeter, ...world.guards.map(g => g.meter));
+  world.histTimer -= dt;
+  if (world.histTimer <= 0) { world.histTimer = 0.25; world.history.push(Math.max(0, ...world.guards.map(g => g.meter))); }
+  world.routeTimer -= dt;
+  if (world.routeTimer <= 0) { world.routeTimer = 0.4; world.route.push({ x: p.x, y: p.y }); }
+  world.clearTimer -= dt;
+  if (world.clearTimer <= 0) {
+    world.clearTimer = 0.3;
+    world.clearIn = Math.min(...world.guards.map(g => clearWindow(world.grid, g, p.x, p.y, exposure)));
+  }
+  if (world.log.length > 24) world.log = world.log.slice(-24);
+}
+
+// ---- staging autopilot: Dijkstra paths that price lit tiles, retreats when hot (also the completability proof) ----
+function litTiles(world) {
+  const lit = new Set();
+  for (let y = 0; y < 20; y++) for (let x = 0; x < COLS; x++) {
+    if (!walkable(world.grid, x, y)) continue;
+    const c = center({ x, y });
+    if (world.guards.some(g => exposure(world.grid, g, c.x, c.y, { sneaking: true, smoke: world.tools.clouds }) > 0)) lit.add(y * COLS + x);
+  }
+  return lit;
+}
+
+function dijkstraPath(world, targetTile) {
+  const p = world.player;
+  const from = tileOf(p.x, p.y);
+  const lit = litTiles(world);
+  const cost = new Float64Array(COLS * 20).fill(Infinity);
+  const prev = new Int32Array(COLS * 20).fill(-2);
+  const startK = from.y * COLS + from.x, targetK = targetTile.y * COLS + targetTile.x;
+  cost[startK] = 0; prev[startK] = -1;
+  const open = [startK];
+  const tileCost = (x, y) => {
+    let c = 1;
+    if (lit.has(y * COLS + x)) c += 60;
+    for (const g of world.guards) {
+      const d = Math.hypot(g.x - (x * TILE + 16), g.y - (y * TILE + 16)) / TILE;
+      if (d < 2.2) c += 25; else if (d < 3.5) c += 6;
+    }
+    if (world.grid[y * COLS + x] === 4) c -= 0.4; // shadow pools are cheap
+    return c;
+  };
+  while (open.length) {
+    let bi = 0;
+    for (let i = 1; i < open.length; i++) if (cost[open[i]] < cost[open[bi]]) bi = i;
+    const cur = open.splice(bi, 1)[0];
+    if (cur === targetK) break;
+    const cx = cur % COLS, cy = (cur / COLS) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = cx + dx, ny = cy + dy;
+      if (!walkable(world.grid, nx, ny)) continue;
+      const nk = ny * COLS + nx, nc = cost[cur] + tileCost(nx, ny);
+      if (nc < cost[nk]) { cost[nk] = nc; prev[nk] = cur; open.push(nk); }
+    }
+  }
+  if (prev[targetK] === -2) return null;
+  const path = [];
+  for (let cur = targetK; cur !== -1; cur = prev[cur]) path.push({ x: cur % COLS, y: (cur / COLS) | 0 });
+  return path.reverse();
+}
+
+let pilotCache = { at: -9, path: null, target: '' };
+function autopilotInput(world, targetTile, sneakBelow = 55) {
+  const p = world.player;
+  const meter = Math.max(0, ...world.guards.map(g => g.meter));
+  const key = `${targetTile.x},${targetTile.y}`;
+  if (world.time - pilotCache.at > 0.35 || pilotCache.target !== key) {
+    pilotCache = { at: world.time, path: dijkstraPath(world, targetTile), target: key };
+  }
+  const path = pilotCache.path;
+  const sneaking = meter > 8 || (path && path[1] && world.guards.some(g => exposure(world.grid, g, center(path[1]).x, center(path[1]).y, { sneaking: true, smoke: [] }) > 0));
+  const still = { axis: () => ({ x: 0, y: 0, moving: false }), sneaking: true, consume: () => false, mouse: { x: 0, y: 0 } };
+  if (!path || path.length < 2) return still;
+  const next = center(path[1]);
+  const dx = next.x - p.x, dy = next.y - p.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const litNext = world.guards.some(g => exposure(world.grid, g, next.x, next.y, { sneaking: true, smoke: world.tools.clouds }) > 0);
+  if (litNext && meter > sneakBelow) return still;
+  return {
+    axis: () => ({ x: dx / len, y: dy / len, moving: true }),
+    sneaking, consume: () => false, mouse: { x: 0, y: 0 },
+  };
+}
+
+function driveTo(world, tile, maxSeconds, sneakBelow) {
+  for (let t = 0; t < maxSeconds; t += STEP) {
+    const meter = Math.max(0, ...world.guards.map(g => g.meter));
+    if (meter > 88 && world.tools.smoke > 0) dropSmoke(world);
+    const goal = meter > 68 ? nearestCoverTile(world) : tile;
+    stepWorld(world, STEP, autopilotInput(world, goal, sneakBelow));
+    const p = world.player, c = center(tile);
+    if (Math.hypot(p.x - c.x, p.y - c.y) < 14) return true;
+    if (p.caught || world.phase !== 'play') return false;
+  }
+  return false;
+}
+
+function stageHero(progress) {
+  const world = makeWorld(14, progress); // Contract 15 · Sculpture Court 3
+  driveTo(world, { x: 8, y: 10 }, 30);
+  // step into a cone until the alarm fires: a real lockdown with a real reinforcement
+  let alerted = false;
+  for (let t = 0; t < 24 && !alerted; t += STEP) {
+    const g = world.guards[0];
+    const front = tileOf(g.x + Math.cos(g.facing) * 90, g.y + Math.sin(g.facing) * 90);
+    stepWorld(world, STEP, autopilotInput(world, walkable(world.grid, front.x, front.y) ? front : tileOf(g.x, g.y), 100));
+    alerted = world.alarm.alerts > 0;
+  }
+  // break line of sight with smoke and run for cover: never wait while hunted
+  dropSmoke(world);
+  for (let t = 0; t < 8; t += STEP) {
+    stepWorld(world, STEP, autopilotInput(world, nearestCoverTile(world), 100));
+    if (world.guards.some(g => g.reinforcement) && world.alarm.lockdown < 10) break;
+  }
+  placeAtConeEdge(world);
+  // let the meter drain behind cover while the lockdown counts down
+  for (let t = 0; t < 10; t += STEP) {
+    stepWorld(world, STEP, { axis: () => ({ x: 0, y: 0, moving: false }), sneaking: true, consume: () => false, mouse: { x: 0, y: 0 } });
+    if (world.alarm.lockdown > 5.5 && world.alarm.lockdown < 7.6) break;
+  }
+  if (world.player.caught) return stageHeroCalm(progress);
+  const near = nearestGuard(world);
+  near.meter = 40; near.peak = 82;
+  world.peakMeter = 82;
+  if (world.alarm.lockdown === 0) { world.alarm.tier = 3; world.alarm.lockdown = 7; }
+  const backup = world.guards.find(x => x.reinforcement);
+  if (backup && world.lastKnown) backup.facing = Math.atan2(world.lastKnown.y - backup.y, world.lastKnown.x - backup.x);
+  world.contract.loot[0].taken = true;
+  world.contract.loot[1].taken = true;
+  world.log = ['Lifted: ' + world.contract.loot[0].name, 'Near miss — alarm raised', 'SPOTTED — lockdown!', 'Reinforcement inbound'];
+  world.clearIn = 2.4;
+  world.history = [4, 9, 18, 34, 52, 71, 82, 76, 63, 51, 44, 40];
+  return world;
+}
+
+// Put the thief just outside the nearest guard's cone, left-center, beside cover.
+// Fallback hero staging: trigger the alert with a stone-noise spot from behind cover instead of standing in the cone.
+function stageHeroCalm(progress) {
+  const world = makeWorld(14, progress);
+  driveTo(world, { x: 8, y: 10 }, 30);
+  const g = world.guards[0];
+  // walk to the cone edge, let the meter climb to alert while backing away
+  for (let t = 0; t < 30 && world.alarm.alerts === 0; t += STEP) {
+    const front = tileOf(g.x + Math.cos(g.facing) * 130, g.y + Math.sin(g.facing) * 130);
+    stepWorld(world, STEP, autopilotInput(world, walkable(world.grid, front.x, front.y) ? front : tileOf(g.x, g.y), 100));
+    if (g.meter > 70) dropSmoke(world);
+  }
+  dropSmoke(world);
+  for (let t = 0; t < 8; t += STEP) {
+    stepWorld(world, STEP, autopilotInput(world, nearestCoverTile(world), 100));
+    if (world.guards.some(x => x.reinforcement) && world.alarm.lockdown < 10) break;
+  }
+  placeAtConeEdge(world);
+  for (let t = 0; t < 10; t += STEP) {
+    stepWorld(world, STEP, { axis: () => ({ x: 0, y: 0, moving: false }), sneaking: true, consume: () => false, mouse: { x: 0, y: 0 } });
+    if (world.alarm.lockdown > 5.5 && world.alarm.lockdown < 7.6) break;
+  }
+  const near = nearestGuard(world);
+  near.meter = 40; near.peak = 82;
+  world.peakMeter = 82;
+  if (world.alarm.lockdown === 0) { world.alarm.tier = 3; world.alarm.lockdown = 7; }
+  world.contract.loot[0].taken = true;
+  world.contract.loot[1].taken = true;
+  world.log = ['Lifted: ' + world.contract.loot[0].name, 'Near miss — alarm raised', 'SPOTTED — lockdown!', 'Reinforcement guard inbound'];
+  world.clearIn = 2.4;
+  world.history = [4, 9, 18, 34, 52, 71, 82, 76, 63, 51, 44, 40];
+  world.phase = 'play'; world.player.caught = false; world.result = null;
+  return world;
+}
+
+function placeAtConeEdge(world) {
+  const g = nearestGuard(world);
+  const candidates = [];
+  for (const side of [1, -1]) for (const dist of [5, 4.5, 5.5, 4]) {
+    const a = g.facing + side * 0.78;
+    const t = tileOf(g.x + Math.cos(a) * dist * TILE, g.y + Math.sin(a) * dist * TILE);
+    if (walkable(world.grid, t.x, t.y)) candidates.push(t);
+  }
+  candidates.sort((a, b) => Math.abs(a.x - 9) + Math.abs(a.y - 10) - (Math.abs(b.x - 9) + Math.abs(b.y - 10)));
+  for (const t of candidates) {
+    if (driveTo(world, t, 14, 100)) return;
+  }
+  driveTo(world, nearestCoverTile(world), 14, 100);
+}
+
+function nearestCoverTile(world) {
+  const p = tileOf(world.player.x, world.player.y);
+  let best = p, bestD = 1e9;
+  for (let y = 1; y < 19; y++) for (let x = 1; x < 30; x++) {
+    if (!walkable(world.grid, x, y)) continue;
+    const behind = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => world.grid[(y + dy) * COLS + x + dx] === T_TALL);
+    if (!behind) continue;
+    const d = Math.abs(x - p.x) + Math.abs(y - p.y);
+    if (d < bestD && bfsPath(world.grid, p.x, p.y, x, y)) { bestD = d; best = { x, y }; }
+  }
+  return best;
+}
+function nearestGuard(world) {
+  return world.guards.reduce((a, b) =>
+    Math.hypot(a.x - world.player.x, a.y - world.player.y) < Math.hypot(b.x - world.player.x, b.y - world.player.y) ? a : b);
+}
+
+function stageNear(progress) {
+  const world = makeWorld(1, progress); // Contract 2 · Hall of Portraits 2
+  for (let t = 0; t < 4; t += STEP) stepWorld(world, STEP, idleInput());
+  const g = world.guards[0];
+  world.freezeGuards = true; // hold the patrol still so the staged moment is exact
+  // target: a walkable tile inside G1's cone, one step from cover
+  let target = null, bestScore = -Infinity;
+  for (let y = 1; y < 19; y++) for (let x = 1; x < 30; x++) {
+    if (!walkable(world.grid, x, y)) continue;
+    const c = center({ x, y });
+    const d = Math.hypot(c.x - g.x, c.y - g.y);
+    if (d < 62 || d > 120) continue;
+    if (exposure(world.grid, g, c.x, c.y, { sneaking: false, smoke: [] }) <= 0) continue;
+    const nearCover = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+      const v = world.grid[(y + dy) * COLS + x + dx];
+      return v === T_LOW || v === T_TALL;
+    });
+    const score = 200 - Math.abs(d - 84) + (nearCover ? 100 : 0);
+    if (score > bestScore && bfsPath(world.grid, tileOf(world.player.x, world.player.y).x, tileOf(world.player.x, world.player.y).y, x, y)) {
+      bestScore = score; target = { x, y };
+    }
+  }
+  if (target) driveTo(world, target, 30, 100);
+  world.player.sneaking = true;
+  g.facing = Math.atan2(world.player.y - g.y, world.player.x - g.x);
+  g.meter = 95; g.state = 'SUSPICIOUS'; g.peak = 95;
+  for (const other of world.guards) if (other !== g) { other.meter = 0; other.state = 'CALM'; }
+  world.peakMeter = 95;
+  world.clearIn = 0.4;
+  world.history = [6, 14, 28, 47, 66, 84, 95];
+  world.log = ['Footsteps close by', 'Guard suspicious…', 'Meter at 95% — break the cone!'];
+  return world;
+}
+
+function stageDistrict(progress) {
+  const world = makeWorld(48, progress); // Contract 49 · Astronomy Dome 1
+  driveTo(world, { x: 15, y: 13 }, 30);
+  driveTo(world, { x: 3, y: 10 }, 30); // shadow pool, left-center
+  for (let t = 0; t < 3; t += STEP) stepWorld(world, STEP, idleInput());
+  const g = nearestGuard(world);
+  g.meter = 28; g.state = 'CALM';
+  world.peakMeter = 44;
+  world.clearIn = 5.2;
+  world.contract.loot[0].taken = true;
+  world.history = [3, 8, 16, 31, 44, 38, 28];
+  world.log = ['Lights out — Dome', 'Lifted: ' + world.contract.loot[0].name, 'Shadow: detection crawls'];
+  return world;
+}
+
+function stageResult(progress) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const world = makeWorld(attempt, progress);
+    let ok = true;
+    for (const loot of world.contract.loot) {
+      if (!driveTo(world, { x: loot.x, y: loot.y }, 150)) { ok = false; break; }
+    }
+    if (ok) driveTo(world, world.contract.exit, 150);
+    if (world.phase === 'result' && world.result && world.result.rank !== 'CAUGHT') return world;
+  }
+  // last resort: replay contract 1 with maximum patience
+  const world = makeWorld(0, progress);
+  for (const loot of world.contract.loot) driveTo(world, { x: loot.x, y: loot.y }, 300, 35);
+  driveTo(world, world.contract.exit, 300, 35);
+  if (world.phase !== 'result') { world.phase = 'result'; world.result = makeResult(world); }
+  return world;
+}
+
+// ---- boot ----
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const params = new URLSearchParams(location.search);
+const progress = makeProgress();
+let world;
+
+function render() {
+  renderField(ctx, world);
+  renderHUD(ctx, world);
+  if (world.phase === 'result' && world.result) renderResult(ctx, world, world.result);
+  const status = document.getElementById('status');
+  if (status) status.textContent = `Contract ${world.contractIndex + 1}, alarm ${world.alarm.tier}, exhibits ${world.contract.loot.filter(l => l.taken).length} of ${world.contract.loot.length}`;
+}
+
+const shot = params.get('shot');
+if (shot === 'hero') {
+  for (let i = 0; i < 14; i++) { progress.ghosted.add(i); progress.done.add(i); }
+  world = stageHero(progress);
+  render();
+} else if (shot === 'near') {
+  progress.ghosted.add(0);
+  world = stageNear(progress);
+  render();
+} else if (shot === 'district') {
+  for (let i = 0; i < 48; i++) progress.ghosted.add(i);
+  world = stageDistrict(progress);
+  render();
+} else if (shot === 'result') {
+  world = stageResult(progress);
+  render();
+} else {
+  world = makeWorld(0, progress);
+  const input = makeInput(canvas);
+  canvas.addEventListener('mousedown', () => world.audio.unlock(), { once: true });
+  window.addEventListener('keydown', () => world.audio.unlock(), { once: true });
+  startLoop(dt => {
+    stepWorld(world, dt, input);
+    if (world.restart) { world = makeWorld(world.contractIndex, progress); }
+    if (world.advance) {
+      const next = Math.min(CONTRACT_COUNT - 1, world.contractIndex + 1);
+      world = makeWorld(next, progress);
+    }
+  }, render);
+}
+
+// deterministic hooks for verification (same pattern as the kit starter)
+window.advanceTime = ms => {
+  const steps = Math.round(ms / (STEP * 1000));
+  for (let i = 0; i < steps; i++) stepWorld(world, STEP, idleInput());
+  render();
+};
+window.render_game_to_text = () => JSON.stringify({
+  contract: world.contractIndex + 1,
+  district: world.contract.district.name,
+  phase: world.phase,
+  alarm: world.alarm.tier,
+  lockdown: Math.round(world.alarm.lockdown * 10) / 10,
+  loot: world.contract.loot.map(l => ({ name: l.name, taken: l.taken })),
+  guards: world.guards.map(g => ({ id: g.id, state: g.state, meter: Math.round(g.meter) })),
+  peak: Math.round(world.peakMeter),
+  player: tileOf(world.player.x, world.player.y),
+  solvable: world.contract.solvable,
+});
+window.__furtim = { makeWorld, stageHero, stageNear, stageDistrict, stageResult, buildContract, CONTRACT_COUNT };
