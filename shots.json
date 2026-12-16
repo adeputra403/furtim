@@ -1,0 +1,6 @@
+[
+  { "name": "1-hero.jpg", "query": "?shot=hero" },
+  { "name": "2-near-miss.jpg", "query": "?shot=near" },
+  { "name": "3-dome.jpg", "query": "?shot=district" },
+  { "name": "4-result.jpg", "query": "?shot=result" }
+]
