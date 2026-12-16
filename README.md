@@ -1,7 +1,9 @@
 # FURTIM
 
-A night-gallery stealth game for the browser. You are a thief working the
-Night Gallery after closing: slip past guards whose vision cones are clipped
+96 contracts = 8 districts × 12 seeds, all BFS-verified solvable. Screenshots 1–3 are three different districts.
+
+A museum-after-dark stealth game for the browser. You are a thief working
+the museum after closing: slip past guards whose vision cones are clipped
 by vitrines, statues and pillars, lift the exhibits, and reach the exit
 unseen.
 
@@ -15,8 +17,10 @@ unseen.
 - A full spot triggers LOCKDOWN: the exit seals for 12 seconds and a
   reinforcement guard hunts your last known position.
 - Tools: thrown stones that pull guards off route, smoke that breaks line of
-  sight. Running makes noise rings; sneaking is silent. Guard footsteps tick
-  and ring so you can hear where they are.
+  sight. Footsteps ring out from your feet — running loud and far, sneaking
+  small and faint — and a guard who hears one turns toward the sound. A
+  meter past 60% raises the house alarm to SUSPICIOUS; the cone itself runs
+  yellow to orange to red as the meter climbs.
 - Finish unseen for a GHOST rank; the result screen graphs your detection
   peak against par.
 

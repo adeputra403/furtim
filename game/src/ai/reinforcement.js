@@ -10,7 +10,8 @@ export function makeAlarm() {
   return { tier: 0, lockdown: 0, quietFor: 0, alerts: 0, nearMisses: 0, pendingGuard: 0 };
 }
 
-export const TIER_NAMES = ['CALM', 'WARY', 'HUNTING', 'LOCKDOWN'];
+export const TIER_NAMES = ['CALM', 'SUSPICIOUS', 'HUNTING', 'LOCKDOWN'];
+export const SUSPICIOUS_TIER_AT = 60; // any guard meter at or past this raises the house tier to SUSPICIOUS
 
 // An alert fired: seal the exit, queue a reinforcement to the last known spot.
 export function raiseAlert(world) {
@@ -51,6 +52,13 @@ export function updateAlarm(world, dt) {
       world.guards.push(g);
       world.log.push('Reinforcement guard inbound');
     }
+  }
+  // A guard close to spotting you is a house-level event, not a private
+  // one: meter at or past 60% lifts the tier to SUSPICIOUS right away.
+  const maxMeter = Math.max(0, ...world.guards.map(g => g.meter));
+  if (a.lockdown === 0 && maxMeter >= SUSPICIOUS_TIER_AT && a.tier < 1) {
+    a.tier = 1;
+    world.log.push('Guard suspicious — alarm raised');
   }
   const anyHot = world.guards.some(g => g.meter > 25 || g.state === 'ALERT');
   if (!anyHot && a.lockdown === 0) {

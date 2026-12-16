@@ -7,7 +7,7 @@ import { buildContract } from '../world/generator.js';
 import { contractAt } from '../meta/contracts.js';
 
 export const HUD_TEXT_MIN = 22;
-const KEY = 30, NORM = 22, SMALL = 20;
+const KEY = 30, NORM = 22, SMALL = 22;
 const INK = '#e8ecf8', DIM = '#9aa5c4', GOLD = '#ffd65c';
 
 const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -49,28 +49,43 @@ export function renderHUD(ctx, world) {
   ctx.font = 'bold 34px Georgia, serif'; ctx.fillStyle = GOLD;
   ctx.fillText('FURTIM', 16, 43);
   const titleW = ctx.measureText('FURTIM').width;
-  ctx.font = '20px system-ui, sans-serif'; ctx.fillStyle = DIM;
-  ctx.fillText('night gallery', 16 + titleW + 14, 42);
-  // contracts chip
+  ctx.font = `${SMALL}px system-ui, sans-serif`; ctx.fillStyle = DIM;
+  const subtitle = 'museum after dark';
+  const subtitleX = 16 + titleW + 14;
+  ctx.fillText(subtitle, subtitleX, 42);
+  const subtitleW = ctx.measureText(subtitle).width;
+  // contracts chip (starts clear of the subtitle's measured width)
   const chip = `CONTRACTS ${progress.ghosted.size}/${CONTRACT_COUNT} GHOSTED`;
   ctx.font = `bold ${KEY}px system-ui, sans-serif`;
-  const cw = ctx.measureText(chip).width + 28;
-  ctx.fillStyle = '#1c2138'; ctx.fillRect(330, 12, cw, 40);
-  ctx.strokeStyle = GOLD; ctx.lineWidth = 2; ctx.strokeRect(330, 12, cw, 40);
-  ctx.fillStyle = GOLD; ctx.fillText(chip, 344, 42);
-  // timer + loot + alarm
+  const cw = ctx.measureText(chip).width + 24;
+  const chipX = subtitleX + subtitleW + 14;
+  ctx.fillStyle = '#1c2138'; ctx.fillRect(chipX, 12, cw, 40);
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 2; ctx.strokeRect(chipX, 12, cw, 40);
+  ctx.fillStyle = GOLD; ctx.fillText(chip, chipX + 12, 42);
+  // timer + loot + alarm, each measured so nothing overlaps: the tier
+  // block is pinned to the right margin, loot sits between timer and tier
   ctx.font = `bold ${KEY}px system-ui, sans-serif`; ctx.fillStyle = INK;
-  ctx.fillText(fmtTime(world.time), 330 + cw + 24, 42);
+  const timerText = fmtTime(world.time);
+  const timerX = chipX + cw + 22;
+  ctx.fillText(timerText, timerX, 42);
+  const timerW = ctx.measureText(timerText).width;
   ctx.fillStyle = DIM; ctx.font = `${SMALL}px system-ui, sans-serif`;
-  ctx.fillText(`par ${fmtTime(contract.par)}`, 330 + cw + 24, 60);
+  ctx.fillText(`par ${fmtTime(contract.par)}`, timerX, 60);
   ctx.font = `bold ${KEY}px system-ui, sans-serif`; ctx.fillStyle = GOLD;
-  ctx.fillText(`◆ ${taken}/${contract.loot.length}`, 330 + cw + 150, 42);
+  const lootText = `◆ ${taken}/${contract.loot.length}`;
+  const lootW = ctx.measureText(lootText).width;
   const tier = TIER_NAMES[alarm.tier];
-  ctx.fillStyle = alarm.tier >= 3 ? '#ff5c6e' : alarm.tier === 2 ? '#ffb84d' : alarm.tier === 1 ? '#ffe08a' : '#7dd87d';
-  ctx.fillText(tier, 330 + cw + 250, 42);
-  if (alarm.lockdown > 0) {
+  const tierW = ctx.measureText(tier).width;
+  const countdown = alarm.lockdown > 0 ? `0:${String(Math.ceil(alarm.lockdown)).padStart(2, '0')}` : '';
+  const countdownW = countdown ? ctx.measureText(countdown).width + 12 : 0;
+  const tierX = VIEW_W - 10 - tierW - countdownW;
+  const lootX = Math.min(timerX + timerW + 20, tierX - 12 - lootW);
+  ctx.fillText(lootText, lootX, 42);
+  ctx.fillStyle = alarm.tier >= 3 ? '#ff5c6e' : alarm.tier === 2 ? '#ff8b6e' : alarm.tier === 1 ? '#ffb84d' : '#7dd87d';
+  ctx.fillText(tier, tierX, 42);
+  if (countdown) {
     ctx.fillStyle = '#ff8b96';
-    ctx.fillText(`0:${String(Math.ceil(alarm.lockdown)).padStart(2, '0')}`, 330 + cw + 250 + ctx.measureText(tier).width + 14, 42);
+    ctx.fillText(countdown, tierX + tierW + 12, 42);
   }
 
   // ---- right panel ----
@@ -84,7 +99,7 @@ export function renderHUD(ctx, world) {
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
   ctx.fillText(world.contract.district.name, X + 14, y); y += 24;
   ctx.fillStyle = DIM; ctx.font = `${SMALL}px system-ui, sans-serif`;
-  ctx.fillText('Steal all · reach EXIT', X + 14, y); y += 30;
+  ctx.fillText('Steal all · EXIT', X + 14, y); y += 30;
 
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
   ctx.fillText('GUARDS', X + 14, y); y += 10;
@@ -92,15 +107,19 @@ export function renderHUD(ctx, world) {
     y += 22;
     ctx.fillStyle = INK; ctx.font = `bold ${NORM}px system-ui, sans-serif`;
     ctx.fillText(g.reinforcement ? 'BACKUP' : `G${g.id}`, X + 14, y);
-    ctx.fillStyle = g.state === 'ALERT' ? '#ff5c5c' : g.state === 'SUSPICIOUS' ? '#ffc44d' : '#7dd87d';
-    ctx.fillText(g.state === 'ALERT' ? '!' : g.state === 'SUSPICIOUS' ? '?' : '·', X + 96, y);
-    ctx.fillStyle = '#232842'; ctx.fillRect(X + 120, y - 14, 110, 12);
-    ctx.fillStyle = g.meter > 80 ? '#ff4d4d' : g.meter > 35 ? '#ffb84d' : '#7dd87d';
-    ctx.fillRect(X + 120, y - 14, 110 * g.meter / 100, 12);
+    ctx.fillStyle = g.state === 'ALERT' || g.meter >= 85 ? '#ff5c5c' : g.state === 'SUSPICIOUS' ? '#ffc44d' : '#7dd87d';
+    ctx.fillText(g.state === 'ALERT' || g.meter >= 85 ? '!' : g.state === 'SUSPICIOUS' ? '?' : '·', X + 96, y);
+    // bar kept short of the percent column, percent right-aligned to the
+    // panel margin: "100%" can never run off the edge
+    ctx.fillStyle = '#232842'; ctx.fillRect(X + 122, y - 14, 76, 12);
+    ctx.fillStyle = g.meter > 70 ? '#ff4d4d' : g.meter > 35 ? '#ffb84d' : '#7dd87d';
+    ctx.fillRect(X + 122, y - 14, 76 * g.meter / 100, 12);
     ctx.fillStyle = INK; ctx.font = `${SMALL}px system-ui, sans-serif`;
-    ctx.fillText(`${Math.round(g.meter)}%`, X + 236, y);
+    ctx.textAlign = 'right';
+    ctx.fillText(`${Math.round(g.meter)}%`, VIEW_W - 14, y);
+    ctx.textAlign = 'left';
   }
-  y += 30;
+  y += 26;
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
   ctx.fillText('EXHIBITS', X + 14, y); y += 8;
   for (const l of contract.loot) {
@@ -112,7 +131,7 @@ export function renderHUD(ctx, world) {
     ctx.font = `${NORM}px system-ui, sans-serif`;
     ctx.fillText(l.name, X + 42, y);
   }
-  y += 30;
+  y += 26;
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
   ctx.fillText('DETECTION', X + 14, y); y += 28;
   const now = Math.round(Math.max(0, ...world.guards.map(g => g.meter)));
@@ -129,20 +148,20 @@ export function renderHUD(ctx, world) {
     });
     ctx.stroke();
   }
-  y += 38;
+  y += 34;
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
   ctx.fillText('TOOLS', X + 14, y); y += 28;
   ctx.fillStyle = INK; ctx.font = `${NORM}px system-ui, sans-serif`;
   ctx.fillText(`● stones ×${world.tools.stones}  (Q / click)`, X + 14, y); y += 24;
   ctx.fillText(`☁ smoke ×${world.tools.smoke}  (E)`, X + 14, y); y += 24;
   ctx.fillStyle = player.sneaking ? '#a7f3ea' : DIM;
-  ctx.fillText(player.sneaking ? 'sneaking — silent' : 'walking — audible', X + 14, y); y += 30;
+  ctx.fillText(player.sneaking ? 'sneaking — faint ring' : 'walking — audible', X + 14, y); y += 26;
 
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
   ctx.fillText('LOG', X + 14, y); y += 8;
   ctx.font = `${SMALL}px system-ui, sans-serif`;
   // Wrap log entries to the panel width (measured, not char-counted) and keep
-  // the newest entries that fit the 3-line log block, so no line is ever cut
+  // the newest entries that fit the log block, so no line is ever cut
   // by the panel edge.
   const logMaxW = VIEW_W - X - 28;
   const wrapLog = line => {
@@ -164,22 +183,25 @@ export function renderHUD(ctx, world) {
     if (cur) out.push(cur);
     return out;
   };
+  // as many wrapped lines as fit above the footer divider (four with
+  // three guards on the roster, three with four)
+  const maxLogLines = Math.max(1, Math.floor((660 - y) / 24));
   const logLines = [];
-  for (const line of world.log.slice(-3).reverse()) {
+  for (const line of world.log.slice(-4).reverse()) {
     const wrapped = wrapLog(line);
-    if (logLines.length + wrapped.length > 3) break;
+    if (logLines.length + wrapped.length > maxLogLines) break;
     logLines.unshift(...wrapped);
   }
   for (const line of logLines) {
-    y += 22;
+    y += 24;
     ctx.fillStyle = DIM;
     ctx.fillText(line, X + 14, y);
   }
   ctx.strokeStyle = '#2a2f45'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(X + 14, 656); ctx.lineTo(VIEW_W - 14, 656); ctx.stroke();
-  ctx.fillStyle = DIM; ctx.font = '17px system-ui, sans-serif';
-  ctx.fillText('WASD move · Shift sneak', X + 14, 678);
-  ctx.fillText('dark = safe · cone = seen', X + 14, 698);
+  ctx.beginPath(); ctx.moveTo(X + 14, 664); ctx.lineTo(VIEW_W - 14, 664); ctx.stroke();
+  ctx.fillStyle = DIM; ctx.font = `${SMALL}px system-ui, sans-serif`;
+  ctx.fillText('WASD · Shift sneak', X + 14, 686);
+  ctx.fillText('dark safe · cone seen', X + 14, 702);
 
   // ---- bottom strip: 24 contract thumbnails ----
   ctx.fillStyle = '#0b0d16'; ctx.fillRect(0, 704, VIEW_W, 96);
@@ -187,10 +209,10 @@ export function renderHUD(ctx, world) {
   ctx.beginPath(); ctx.moveTo(0, 704); ctx.lineTo(VIEW_W, 704); ctx.stroke();
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`; ctx.textAlign = 'left';
   ctx.fillText('96 CONTRACTS', 16, 728);
-  ctx.fillStyle = DIM; ctx.font = '17px system-ui, sans-serif';
-  ctx.fillText('8 districts · gold tick = ghosted', 16, 750);
-  ctx.fillText('white frame = current contract', 16, 770);
-  ctx.fillText('patrols repeat — walk the gap', 16, 790);
+  ctx.fillStyle = DIM; ctx.font = '19px system-ui, sans-serif';
+  ctx.fillText('8 districts · ✓ ghosted', 16, 750);
+  ctx.fillText('white frame = current', 16, 772);
+  ctx.fillText('patrols repeat — walk the gap', 16, 794);
   const tw = 58, th = 38, gap = 5, x0 = 300;
   for (let i = 0; i < 24; i++) {
     const n = world.stripBase + i;

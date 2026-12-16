@@ -1,5 +1,7 @@
-// NOISE_RADIUS = 104 — running footsteps ring out and pull guard attention; sneaking is silent
+// NOISE_RADIUS = 104 — footsteps ring out from the thief's feet: running
+// rings loud and far, sneaking rings small and faint, stones ring widest
 export const NOISE_RADIUS = 104;
+export const SNEAK_NOISE_RADIUS = 40;
 export const STONE_NOISE_RADIUS = 150;
 
 export function makeNoise() {
@@ -13,11 +15,16 @@ export function emitRing(noise, x, y, radius, kind) {
 // Grow rings; guards the ring washes over gain meter and turn toward the sound.
 export function updateNoise(world, dt) {
   const { noise, guards, player } = world;
-  if (player.moving && !player.sneaking && !player.caught) {
+  if (player.moving && !player.caught) {
     noise.stepTimer -= dt;
     if (noise.stepTimer <= 0) {
-      noise.stepTimer = 0.34;
-      emitRing(noise, player.x, player.y, NOISE_RADIUS, 'step');
+      if (player.sneaking) {
+        noise.stepTimer = 0.52;
+        emitRing(noise, player.x, player.y, SNEAK_NOISE_RADIUS, 'sneak');
+      } else {
+        noise.stepTimer = 0.34;
+        emitRing(noise, player.x, player.y, NOISE_RADIUS, 'step');
+      }
     }
   }
   for (const ring of noise.rings) {
@@ -31,7 +38,9 @@ export function updateNoise(world, dt) {
           if (g.state === 'CALM') { g.state = 'SUSPICIOUS'; g.meter = Math.max(g.meter, 45); }
           world.investigate(g, ring.x, ring.y);
         } else if (g.state !== 'ALERT') {
-          g.meter = Math.min(92, g.meter + 16);
+          // A sneak ring only reaches a guard standing almost on top of
+          // you, and it barely moves his meter; a running ring is heard.
+          g.meter = Math.min(92, g.meter + (ring.kind === 'sneak' ? 5 : 16));
           g.facing = Math.atan2(ring.y - g.y, ring.x - g.x);
           if (g.meter >= 35 && g.state === 'CALM') { g.state = 'SUSPICIOUS'; g.lastSeen = { x: ring.x, y: ring.y }; }
         }

@@ -1,7 +1,7 @@
 // FURTIM — entry program for the make.fun stealth game bounty.
 //
 // The game itself is the static site in game/ (plain HTML + canvas ES modules,
-// no network requests, keyboard and mouse): a top-down night-gallery heist
+// no network requests, keyboard and mouse): a top-down museum-after-dark heist
 // where a thief slips past guards whose vision cones are clipped by cover,
 // lifts the exhibits and ghosts out the exit. This program hands the entry
 // in: it copies game/ and screenshots/ to the output directory and writes

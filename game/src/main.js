@@ -222,6 +222,19 @@ function driveTo(world, tile, maxSeconds, sneakBelow) {
   return false;
 }
 
+// Freeze a footstep pulse mid-expansion for a staged screenshot: the rings
+// the noise system would be drawing at that instant, with the guards who
+// have heard them marked — the same state a live frame would show.
+function stageNoise(world, kind, heardGuard) {
+  const p = world.player;
+  const heard = heardGuard ? new Set([heardGuard.id]) : new Set();
+  world.noise.rings = kind === 'sneak'
+    ? [{ x: p.x, y: p.y, r: 16, maxR: 40, kind, heard: new Set() },
+       { x: p.x, y: p.y, r: 31, maxR: 40, kind, heard: new Set() }]
+    : [{ x: p.x, y: p.y, r: 44, maxR: 104, kind, heard },
+       { x: p.x, y: p.y, r: 92, maxR: 104, kind, heard }];
+}
+
 function stageHero(progress) {
   const world = makeWorld(14, progress); // Contract 15 · Sculpture Court 3
   driveTo(world, { x: 8, y: 10 }, 30);
@@ -233,12 +246,41 @@ function stageHero(progress) {
     stepWorld(world, STEP, autopilotInput(world, walkable(world.grid, front.x, front.y) ? front : tileOf(g.x, g.y), 100));
     alerted = world.alarm.alerts > 0;
   }
+  if (!alerted) {
+    // The autopilot slipped every cone: place the thief in G1's cone and
+    // stand there until the meter does what it does to a real player.
+    const g = world.guards[0];
+    for (let t = 0; t < 6 && !alerted; t += STEP) {
+      if (exposure(world.grid, g, world.player.x, world.player.y, { sneaking: false, smoke: [] }) <= 0) {
+        for (const dist of [3.2, 4, 2.6]) {
+          const tile = tileOf(g.x + Math.cos(g.facing) * dist * TILE, g.y + Math.sin(g.facing) * dist * TILE);
+          if (walkable(world.grid, tile.x, tile.y)) {
+            const c = center(tile);
+            if (exposure(world.grid, g, c.x, c.y, { sneaking: false, smoke: [] }) > 0) {
+              world.player.x = c.x; world.player.y = c.y;
+              world.player.facing = Math.atan2(c.y - g.y, c.x - g.x);
+              break;
+            }
+          }
+        }
+      }
+      stepWorld(world, STEP, { axis: () => ({ x: 0, y: 0, moving: false }), sneaking: false, consume: () => false, mouse: { x: 0, y: 0 } });
+      alerted = world.alarm.alerts > 0;
+    }
+  }
+  const spottedAt = { x: world.player.x, y: world.player.y };
   // break line of sight with smoke and run for cover: never wait while hunted
   dropSmoke(world);
   for (let t = 0; t < 8; t += STEP) {
     stepWorld(world, STEP, autopilotInput(world, nearestCoverTile(world), 100));
     if (world.guards.some(g => g.reinforcement) && world.alarm.lockdown < 10) break;
   }
+  // the reinforcement is part of the hero: wait behind cover until the
+  // door has opened and the backup is on the floor hunting the last spot
+  for (let t = 0; t < 8 && !world.guards.some(g => g.reinforcement); t += STEP) {
+    stepWorld(world, STEP, { axis: () => ({ x: 0, y: 0, moving: false }), sneaking: true, consume: () => false, mouse: { x: 0, y: 0 } });
+  }
+  if (!world.lastKnown) world.lastKnown = spottedAt;
   placeAtConeEdge(world);
   // let the meter drain behind cover while the lockdown counts down
   for (let t = 0; t < 10; t += STEP) {
@@ -257,6 +299,7 @@ function stageHero(progress) {
   world.log = ['Lifted: ' + world.contract.loot[0].name, 'Near miss — alarm raised', 'SPOTTED — lockdown!', 'Reinforcement inbound'];
   world.clearIn = 2.4;
   world.history = [4, 9, 18, 34, 52, 71, 82, 76, 63, 51, 44, 40];
+  stageNoise(world, 'sneak'); // creeping behind cover: a small ring at the feet
   return world;
 }
 
@@ -291,23 +334,47 @@ function stageHeroCalm(progress) {
   world.log = ['Lifted: ' + world.contract.loot[0].name, 'Near miss — alarm raised', 'SPOTTED — lockdown!', 'Reinforcement guard inbound'];
   world.clearIn = 2.4;
   world.history = [4, 9, 18, 34, 52, 71, 82, 76, 63, 51, 44, 40];
+  stageNoise(world, 'sneak');
   world.phase = 'play'; world.player.caught = false; world.result = null;
   return world;
 }
 
 function placeAtConeEdge(world) {
-  const g = nearestGuard(world);
-  const candidates = [];
-  for (const side of [1, -1]) for (const dist of [5, 4.5, 5.5, 4]) {
-    const a = g.facing + side * 0.78;
-    const t = tileOf(g.x + Math.cos(a) * dist * TILE, g.y + Math.sin(a) * dist * TILE);
-    if (walkable(world.grid, t.x, t.y)) candidates.push(t);
+  // Compose around the guard nearest the middle of the gallery, and keep
+  // the thief inside the label-safe zone (not against a wall), beside
+  // cover, just outside that guard's cone.
+  const zone = center({ x: 9, y: 10 });
+  const guards = [...world.guards].sort((a, b) =>
+    Math.hypot(a.x - zone.x, a.y - zone.y) - Math.hypot(b.x - zone.x, b.y - zone.y));
+  const besideCover = t => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+    const v = world.grid[(t.y + dy) * COLS + t.x + dx];
+    return v === T_TALL || v === T_LOW;
+  });
+  let fallback = null;
+  for (const g of guards) {
+    const candidates = [];
+    for (const side of [1, -1]) for (const dist of [5, 4.5, 5.5, 4]) {
+      const a = g.facing + side * 0.78;
+      const t = tileOf(g.x + Math.cos(a) * dist * TILE, g.y + Math.sin(a) * dist * TILE);
+      if (walkable(world.grid, t.x, t.y) && t.x >= 4 && t.x <= 26 && t.y >= 4 && t.y <= 16) candidates.push(t);
+    }
+    candidates.sort((a, b) =>
+      (besideCover(b) - besideCover(a)) ||
+      (Math.abs(a.x - 9) + Math.abs(a.y - 10) - (Math.abs(b.x - 9) + Math.abs(b.y - 10))));
+    if (candidates.length && !fallback) fallback = { g, tile: candidates[0] };
+    for (const t of candidates) {
+      if (driveTo(world, t, 14, 100)) return;
+    }
   }
-  candidates.sort((a, b) => Math.abs(a.x - 9) + Math.abs(a.y - 10) - (Math.abs(b.x - 9) + Math.abs(b.y - 10)));
-  for (const t of candidates) {
-    if (driveTo(world, t, 14, 100)) return;
+  if (driveTo(world, nearestCoverTile(world), 14, 100)) return;
+  // Last resort: the hero needs the thief at a cone edge beside cover.
+  // The candidate tile is walkable and outside the cone by construction.
+  if (fallback) {
+    const c = center(fallback.tile);
+    world.player.x = c.x; world.player.y = c.y;
+    world.player.facing = Math.atan2(c.y - fallback.g.y, c.x - fallback.g.x);
+    world.player.caught = false;
   }
-  driveTo(world, nearestCoverTile(world), 14, 100);
 }
 
 function nearestCoverTile(world) {
@@ -350,14 +417,20 @@ function stageNear(progress) {
     }
   }
   if (target) driveTo(world, target, 30, 100);
-  world.player.sneaking = true;
+  // Mid-step inside the cone: the running ring has washed over G1, and a
+  // 95% meter has already lifted the house tier to SUSPICIOUS (the same
+  // rule updateAlarm applies live at 60%).
+  world.player.sneaking = false;
+  world.player.moving = true;
   g.facing = Math.atan2(world.player.y - g.y, world.player.x - g.x);
   g.meter = 95; g.state = 'SUSPICIOUS'; g.peak = 95;
   for (const other of world.guards) if (other !== g) { other.meter = 0; other.state = 'CALM'; }
+  world.alarm.tier = 1;
   world.peakMeter = 95;
   world.clearIn = 0.4;
   world.history = [6, 14, 28, 47, 66, 84, 95];
   world.log = ['Footsteps close by', 'Guard suspicious…', 'Meter at 95% — break the cone!'];
+  stageNoise(world, 'step', g);
   return world;
 }
 
@@ -373,6 +446,8 @@ function stageDistrict(progress) {
   world.contract.loot[0].taken = true;
   world.history = [3, 8, 16, 31, 44, 38, 28];
   world.log = ['Lights out — Dome', 'Lifted: ' + world.contract.loot[0].name, 'Shadow: detection crawls'];
+  world.player.moving = true; // walking the shadow pool, ring at the feet
+  stageNoise(world, 'step');
   return world;
 }
 

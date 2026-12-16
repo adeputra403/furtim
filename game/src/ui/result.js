@@ -21,7 +21,7 @@ const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2,
 export function renderResult(ctx, world, result) {
   ctx.fillStyle = 'rgba(5,6,11,0.88)';
   ctx.fillRect(0, 0, 1280, 800);
-  const X = 190, Y = 90, W = 900, H = 620;
+  const X = 190, Y = 76, W = 900, H = 648;
   ctx.fillStyle = '#10131f'; ctx.fillRect(X, Y, W, H);
   ctx.strokeStyle = '#ffd65c'; ctx.lineWidth = 3; ctx.strokeRect(X, Y, W, H);
   ctx.textAlign = 'center';
@@ -41,13 +41,13 @@ export function renderResult(ctx, world, result) {
 
   // detection graph
   const gx = X + 60, gy = Y + 280, gw = 500, gh = 150;
-  ctx.fillStyle = '#e8ecf8'; ctx.font = 'bold 20px system-ui, sans-serif'; ctx.textAlign = 'left';
+  ctx.fillStyle = '#e8ecf8'; ctx.font = 'bold 22px system-ui, sans-serif'; ctx.textAlign = 'left';
   ctx.fillText('DETECTION OVER TIME', gx, gy - 12);
   ctx.strokeStyle = '#2a2f45'; ctx.lineWidth = 2; ctx.strokeRect(gx, gy, gw, gh);
   ctx.strokeStyle = 'rgba(255,92,110,0.7)'; ctx.setLineDash([6, 5]);
   ctx.beginPath(); ctx.moveTo(gx, gy + 8); ctx.lineTo(gx + gw, gy + 8); ctx.stroke(); ctx.setLineDash([]);
-  ctx.fillStyle = '#ff8b96'; ctx.font = '16px system-ui, sans-serif';
-  ctx.fillText('spotted = 100%', gx + 8, gy + 24);
+  ctx.fillStyle = '#ff8b96'; ctx.font = '18px system-ui, sans-serif';
+  ctx.fillText('spotted = 100%', gx + 8, gy + 26);
   const hist = result.history.length ? result.history : [0];
   ctx.strokeStyle = '#3ddc84'; ctx.lineWidth = 3;
   ctx.beginPath();
@@ -57,8 +57,8 @@ export function renderResult(ctx, world, result) {
     i === 0 ? ctx.moveTo(hx, hy) : ctx.lineTo(hx, hy);
   });
   ctx.stroke();
-  ctx.fillStyle = '#e8ecf8'; ctx.font = 'bold 20px system-ui, sans-serif';
-  ctx.fillText(`peak ${result.peak}%`, gx + gw - 110, gy + gh + 28);
+  ctx.fillStyle = '#e8ecf8'; ctx.font = 'bold 22px system-ui, sans-serif';
+  ctx.fillText(`peak ${result.peak}%`, gx + gw - 120, gy + gh + 30);
 
   // route mini-map
   const mx = X + 610, my = Y + 280, mw = 230, mh = 150;
@@ -94,11 +94,14 @@ export function renderResult(ctx, world, result) {
   rows.forEach((r, i) => {
     ctx.fillText(r[0], X + 60, Y + 500 + i * 34);
     ctx.fillStyle = '#9aa5c4';
-    ctx.font = i === 2 ? '19px system-ui, sans-serif' : '22px system-ui, sans-serif';
-    ctx.fillText(r[1].slice(0, 52), X + 300, Y + 500 + i * 34);
+    ctx.font = i === 2 ? '20px system-ui, sans-serif' : '22px system-ui, sans-serif';
+    ctx.fillText(r[1].slice(0, 48), X + 300, Y + 500 + i * 34);
     ctx.font = '22px system-ui, sans-serif';
     ctx.fillStyle = '#e8ecf8';
   });
+  // footer sits in its own band, clear of the panel border
+  ctx.strokeStyle = '#2a2f45'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(X + 40, Y + H - 64); ctx.lineTo(X + W - 40, Y + H - 64); ctx.stroke();
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffd65c'; ctx.font = 'bold 24px system-ui, sans-serif';
   ctx.fillText(result.rank === 'CAUGHT' ? 'R — retry contract' : 'Enter — next contract · R — replay for Ghost', 640, Y + H - 26);
