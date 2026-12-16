@@ -50,7 +50,7 @@ export function renderHUD(ctx, world) {
   ctx.fillText('FURTIM', 16, 43);
   const titleW = ctx.measureText('FURTIM').width;
   ctx.font = '20px system-ui, sans-serif'; ctx.fillStyle = DIM;
-  ctx.fillText('night gallery heist', 16 + titleW + 14, 42);
+  ctx.fillText('night gallery', 16 + titleW + 14, 42);
   // contracts chip
   const chip = `CONTRACTS ${progress.ghosted.size}/${CONTRACT_COUNT} GHOSTED`;
   ctx.font = `bold ${KEY}px system-ui, sans-serif`;
@@ -141,10 +141,39 @@ export function renderHUD(ctx, world) {
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
   ctx.fillText('LOG', X + 14, y); y += 8;
   ctx.font = `${SMALL}px system-ui, sans-serif`;
-  for (const line of world.log.slice(-3)) {
+  // Wrap log entries to the panel width (measured, not char-counted) and keep
+  // the newest entries that fit the 3-line log block, so no line is ever cut
+  // by the panel edge.
+  const logMaxW = VIEW_W - X - 28;
+  const wrapLog = line => {
+    const out = [];
+    let cur = '';
+    for (const word of line.split(' ')) {
+      const trial = cur ? `${cur} ${word}` : word;
+      if (ctx.measureText(trial).width <= logMaxW) { cur = trial; continue; }
+      if (cur) out.push(cur);
+      if (ctx.measureText(word).width <= logMaxW) { cur = word; continue; }
+      let rest = word;
+      while (ctx.measureText(rest).width > logMaxW) {
+        let cut = rest.length - 1;
+        while (cut > 1 && ctx.measureText(rest.slice(0, cut)).width > logMaxW) cut--;
+        out.push(rest.slice(0, cut)); rest = rest.slice(cut);
+      }
+      cur = rest;
+    }
+    if (cur) out.push(cur);
+    return out;
+  };
+  const logLines = [];
+  for (const line of world.log.slice(-3).reverse()) {
+    const wrapped = wrapLog(line);
+    if (logLines.length + wrapped.length > 3) break;
+    logLines.unshift(...wrapped);
+  }
+  for (const line of logLines) {
     y += 22;
     ctx.fillStyle = DIM;
-    ctx.fillText(line.slice(0, 26), X + 14, y);
+    ctx.fillText(line, X + 14, y);
   }
   ctx.strokeStyle = '#2a2f45'; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(X + 14, 656); ctx.lineTo(VIEW_W - 14, 656); ctx.stroke();

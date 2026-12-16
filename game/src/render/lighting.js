@@ -125,12 +125,11 @@ function drawExitAndLoot(ctx, world) {
   ctx.fillText(locked ? 'SEALED' : 'EXIT', ex, ey + 2);
   ctx.font = 'bold 17px system-ui, sans-serif';
   ctx.fillText(locked ? `0:${String(Math.ceil(alarm.lockdown)).padStart(2, '0')}` : 'reach unseen', ex, ey + 20);
-  // entry door
+  // entry door (the ENTRY label itself is drawn last, in drawEntryLabel, so a
+  // guard or cone over the start tile can never cover it)
   const sx = px(contract.start), sy = py(contract.start);
   ctx.strokeStyle = 'rgba(200,210,255,0.55)'; ctx.lineWidth = 2;
   ctx.strokeRect(sx - 20, sy - 20, 40, 40);
-  ctx.fillStyle = 'rgba(200,210,255,0.8)'; ctx.font = 'bold 15px system-ui, sans-serif';
-  ctx.fillText('ENTRY', sx, sy + 34);
 
   for (const l of contract.loot) {
     if (l.taken) continue;
@@ -236,7 +235,10 @@ function drawGuard(ctx, world, g) {
     ctx.strokeText('?', x, y - 26); ctx.fillStyle = '#ffc44d'; ctx.fillText('?', x, y - 26);
   }
   ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(220,230,255,0.9)';
+  // dark outline so the label stays readable where it crosses a bright cone edge
+  ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+  ctx.strokeText(g.reinforcement ? 'BACKUP' : `G${g.id}`, x, y + 34);
+  ctx.fillStyle = 'rgba(220,230,255,0.95)';
   ctx.fillText(g.reinforcement ? 'BACKUP' : `G${g.id}`, x, y + 34);
 }
 
@@ -273,6 +275,20 @@ function drawPlayer(ctx, world) {
     ctx.strokeText(label, x, y + 40);
     ctx.fillStyle = world.clearIn < 1.5 ? '#ffb59e' : '#b8f0b8'; ctx.fillText(label, x, y + 40);
   }
+}
+
+// ENTRY label on a dark pill, drawn after guards and the vignette so it is
+// always readable even when a patrol crosses the start tile.
+function drawEntryLabel(ctx, world) {
+  const sx = px(world.contract.start), sy = py(world.contract.start);
+  ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textAlign = 'center';
+  const w = ctx.measureText('ENTRY').width + 14;
+  ctx.fillStyle = 'rgba(8,10,20,0.88)';
+  ctx.fillRect(sx - w / 2, sy + 22, w, 20);
+  ctx.strokeStyle = 'rgba(200,210,255,0.7)'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(sx - w / 2, sy + 22, w, 20);
+  ctx.fillStyle = '#dbe4ff';
+  ctx.fillText('ENTRY', sx, sy + 37);
 }
 
 export function renderField(ctx, world) {
@@ -322,5 +338,6 @@ export function renderField(ctx, world) {
   const v = ctx.createRadialGradient(496, 384, 320, 496, 384, 760);
   v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.42)');
   ctx.fillStyle = v; ctx.fillRect(0, FIELD_Y, COLS * TILE, ROWS * TILE);
+  drawEntryLabel(ctx, world);
   void CONE_RANGE;
 }
