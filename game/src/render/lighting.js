@@ -22,14 +22,86 @@ function drawFloor(ctx, world) {
     if (t === T_WALL) { ctx.fillStyle = d.wall; ctx.fillRect(X, Y, TILE, TILE); continue; }
     ctx.fillStyle = (x + y) % 2 ? d.floor[0] : d.floor[1];
     ctx.fillRect(X, Y, TILE, TILE);
+    // per-district floor texture: chunky marks that survive 768px, drawn
+    // under everything so cones and actors stay on top
+    const h = hash(x, y);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(X, Y, TILE, TILE); ctx.clip();
+    if (d.style === 'portraits') { // herringbone parquet
+      ctx.strokeStyle = 'rgba(216,178,92,0.13)'; ctx.lineWidth = 2;
+      ctx.beginPath();
+      if ((x + y) % 2) { ctx.moveTo(X - 4, Y + 26); ctx.lineTo(X + 26, Y - 4); ctx.moveTo(X + 6, Y + 36); ctx.lineTo(X + 36, Y + 6); }
+      else { ctx.moveTo(X - 4, Y + 6); ctx.lineTo(X + 26, Y + 36); ctx.moveTo(X + 6, Y - 4); ctx.lineTo(X + 36, Y + 26); }
+      ctx.stroke();
+    } else if (d.style === 'sculpture') { // marble veins + grout cross
+      ctx.strokeStyle = 'rgba(255,255,255,0.07)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(X + (h % 18), Y); ctx.lineTo(X + 10 + (h % 16), Y + TILE); ctx.stroke();
+      ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath(); ctx.moveTo(X, Y + 0.5); ctx.lineTo(X + TILE, Y + 0.5); ctx.moveTo(X + 0.5, Y); ctx.lineTo(X + 0.5, Y + TILE); ctx.stroke();
+    } else if (d.style === 'vault') { // rough stone blocks + cracks
+      ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 2;
+      ctx.strokeRect(X + 1, Y + 1, TILE - 2, TILE - 2);
+      if (h % 3 === 0) { ctx.strokeStyle = 'rgba(255,180,150,0.10)'; ctx.beginPath(); ctx.moveTo(X + 6, Y + 8); ctx.lineTo(X + 16, Y + 16); ctx.lineTo(X + 13, Y + 26); ctx.stroke(); }
+    } else if (d.style === 'botanical') { // moss + fallen leaves
+      ctx.fillStyle = 'rgba(120,200,120,0.10)';
+      ctx.beginPath(); ctx.arc(X + 8 + (h % 16), Y + 8 + ((h >> 4) % 16), 6, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(200,230,140,0.20)';
+      ctx.beginPath(); ctx.ellipse(X + 10 + (h % 12), Y + 12 + ((h >> 6) % 10), 4, 2, h % 3, 0, 7); ctx.fill();
+    } else if (d.style === 'dome') { // starfield inlay
+      ctx.fillStyle = 'rgba(200,215,255,0.30)';
+      ctx.beginPath(); ctx.arc(X + 6 + (h % 20), Y + 6 + ((h >> 5) % 20), 1.6, 0, 7); ctx.fill();
+      if (h % 4 === 0) { ctx.beginPath(); ctx.arc(X + 22, Y + 22, 1.2, 0, 7); ctx.fill(); }
+    } else if (d.style === 'jewel') { // diamond lattice
+      ctx.strokeStyle = 'rgba(215,155,255,0.12)'; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(X + 16, Y - 2); ctx.lineTo(X + 34, Y + 16); ctx.lineTo(X + 16, Y + 34); ctx.lineTo(X - 2, Y + 16); ctx.closePath(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,220,255,0.16)';
+      ctx.beginPath(); ctx.arc(X + 16, Y + 16, 1.8, 0, 7); ctx.fill();
+    } else if (d.style === 'archive') { // wood planks
+      ctx.strokeStyle = 'rgba(0,0,0,0.32)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(X, Y + 10.5); ctx.lineTo(X + TILE, Y + 10.5); ctx.moveTo(X, Y + 21.5); ctx.lineTo(X + TILE, Y + 21.5); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,210,140,0.08)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(X + 4, Y + 5 + (h % 4)); ctx.lineTo(X + 28, Y + 5 + (h % 4)); ctx.stroke();
+    } else { // rotunda: compass ticks
+      ctx.strokeStyle = 'rgba(255,200,215,0.10)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(X + 16, Y + 4); ctx.lineTo(X + 16, Y + 10); ctx.moveTo(X + 16, Y + 22); ctx.lineTo(X + 16, Y + 28); ctx.stroke();
+    }
+    ctx.restore();
     if (t === T_CARPET) {
-      ctx.fillStyle = d.carpet; ctx.fillRect(X, Y + 3, TILE, TILE - 6);
-      ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(X, Y + 3, TILE, 2); ctx.fillRect(X, Y + TILE - 5, TILE, 2);
+      // rich runner: deep field, double gold border, diamond motifs
+      ctx.fillStyle = d.carpet; ctx.fillRect(X, Y + 2, TILE, TILE - 4);
+      ctx.strokeStyle = 'rgba(255,220,150,0.55)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(X, Y + 4); ctx.lineTo(X + TILE, Y + 4); ctx.moveTo(X, Y + TILE - 4); ctx.lineTo(X + TILE, Y + TILE - 4); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,220,150,0.30)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(X, Y + 8); ctx.lineTo(X + TILE, Y + 8); ctx.moveTo(X, Y + TILE - 8); ctx.lineTo(X + TILE, Y + TILE - 8); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,230,170,0.35)';
+      ctx.beginPath();
+      ctx.moveTo(X + 16, Y + 10); ctx.lineTo(X + 22, Y + 16); ctx.lineTo(X + 16, Y + 22); ctx.lineTo(X + 10, Y + 16); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(X, Y + 2, TILE, 3); ctx.fillRect(X, Y + TILE - 5, TILE, 3);
     } else if (t === T_SHADOW) {
       ctx.fillStyle = 'rgba(6,8,20,0.72)'; ctx.fillRect(X, Y, TILE, TILE);
-      ctx.strokeStyle = 'rgba(120,150,255,0.20)'; ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(140,170,255,0.28)'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(X + 4, Y + TILE - 4); ctx.lineTo(X + TILE - 4, Y + 4); ctx.stroke();
+      ctx.strokeStyle = 'rgba(140,170,255,0.12)';
+      ctx.strokeRect(X + 2, Y + 2, TILE - 4, TILE - 4);
     }
+  }
+  // centrepiece inlay per district: orbit rings (dome) / compass rose (rotunda)
+  const cxF = FIELD_X + COLS * TILE / 2, cyF = FIELD_Y + ROWS * TILE / 2;
+  if (d.style === 'dome') {
+    ctx.strokeStyle = 'rgba(157,180,255,0.16)'; ctx.lineWidth = 2;
+    for (const r of [70, 130, 200]) { ctx.beginPath(); ctx.ellipse(cxF, cyF, r, r * 0.62, 0, 0, 7); ctx.stroke(); }
+    ctx.fillStyle = 'rgba(255,230,170,0.20)';
+    ctx.beginPath(); ctx.arc(cxF, cyF, 7, 0, 7); ctx.fill();
+  } else if (d.style === 'rotunda') {
+    ctx.strokeStyle = 'rgba(255,179,193,0.16)'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(cxF, cyF, 110, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cxF, cyF, 78, 0, 7); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,210,225,0.18)';
+    ctx.beginPath();
+    ctx.moveTo(cxF, cyF - 60); ctx.lineTo(cxF + 14, cyF); ctx.lineTo(cxF, cyF + 60); ctx.lineTo(cxF - 14, cyF); ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(cxF - 60, cyF); ctx.lineTo(cxF, cyF - 14); ctx.lineTo(cxF + 60, cyF); ctx.lineTo(cxF, cyF + 14); ctx.closePath(); ctx.fill();
   }
   // marble veins
   ctx.strokeStyle = 'rgba(255,255,255,0.045)'; ctx.lineWidth = 1;
@@ -76,6 +148,26 @@ function drawWalls(ctx, world) {
     if (at(x - 1, y) !== T_WALL) { ctx.moveTo(X + 1, Y); ctx.lineTo(X + 1, Y + TILE); }
     if (at(x + 1, y) !== T_WALL) { ctx.moveTo(X + TILE - 1, Y); ctx.lineTo(X + TILE - 1, Y + TILE); }
     ctx.stroke(); ctx.globalAlpha = 1;
+    // panel moulding + pilasters: interior walls read as panelled
+    // architecture with a lit capital, not a flat colour run
+    const interior = x > 0 && y > 0 && x < COLS - 1 && y < ROWS - 1;
+    if (interior) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.13)'; ctx.lineWidth = 1.5;
+      ctx.strokeRect(X + 6, Y + 6, TILE - 12, TILE - 12);
+      ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+      ctx.strokeRect(X + 9, Y + 9, TILE - 18, TILE - 18);
+      if ((x + y * 2) % 4 === 0) {
+        ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(X + 12, Y + 3, 8, TILE - 6);
+        ctx.fillStyle = d.accent; ctx.globalAlpha = 0.5; ctx.fillRect(X + 10, Y + 3, 12, 4); ctx.fillRect(X + 10, Y + TILE - 7, 12, 4); ctx.globalAlpha = 1;
+      }
+    }
+    // ambient occlusion: a soft shadow strip on the floor tile each
+    // wall face overlooks, so rooms feel walled-in and deep
+    ctx.fillStyle = 'rgba(0,0,0,0.30)';
+    if (at(x, y + 1) !== T_WALL) ctx.fillRect(X, Y + TILE, TILE, 7);
+    if (at(x, y - 1) !== T_WALL) ctx.fillRect(X, Y - 7, TILE, 7);
+    if (at(x + 1, y) !== T_WALL) ctx.fillRect(X + TILE, Y, 7, TILE);
+    if (at(x - 1, y) !== T_WALL) ctx.fillRect(X - 7, Y, 7, TILE);
   }
   // sconces: a warm pool on the floor beside every few wall tiles
   ctx.globalCompositeOperation = 'lighter';
@@ -87,24 +179,47 @@ function drawWalls(ctx, world) {
     const g = ctx.createRadialGradient(gx, gy, 3, gx, gy, 74);
     g.addColorStop(0, 'rgba(255,214,140,0.22)'); g.addColorStop(1, 'rgba(255,214,140,0)');
     ctx.fillStyle = g; ctx.fillRect(gx - 74, gy - 74, 148, 148);
-    ctx.fillStyle = 'rgba(255,232,180,0.95)';
-    ctx.beginPath(); ctx.arc(FIELD_X + x * TILE + 16, FIELD_Y + y * TILE + 16, 3.5, 0, 7); ctx.fill();
+    // bracket + flame teardrop, big enough to read as a wall lamp
+    const sxp = FIELD_X + x * TILE + 16, syp = FIELD_Y + y * TILE + 16;
+    ctx.strokeStyle = 'rgba(30,24,10,0.95)'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(sxp, syp + 7); ctx.lineTo(sxp, syp + 2); ctx.stroke();
+    ctx.fillStyle = '#ffd98a';
+    ctx.beginPath();
+    ctx.moveTo(sxp, syp - 8); ctx.quadraticCurveTo(sxp + 4.5, syp - 1, sxp, syp + 3); ctx.quadraticCurveTo(sxp - 4.5, syp - 1, sxp, syp - 8);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,250,230,0.95)';
+    ctx.beginPath(); ctx.arc(sxp, syp - 1, 2, 0, 7); ctx.fill();
   }
   ctx.globalCompositeOperation = 'source-over';
-  // doorways: threshold strip + posts at the wall ends + a light pool
+  // doorways: arched frame with capitals, a runner threshold, a faint
+  // door-swing arc and a light pool — the way between rooms at a glance
   for (const door of contract.doors ?? []) {
     const X = FIELD_X + door.x * TILE, Y = FIELD_Y + door.y * TILE;
     const vertical = at(door.x, door.y - 1) === T_WALL || at(door.x, door.y + 1) === T_WALL;
     ctx.fillStyle = 'rgba(255,214,140,0.20)';
     ctx.fillRect(X, Y, TILE, TILE);
+    // runner rug through the doorway
+    ctx.fillStyle = d.carpet;
+    if (vertical) ctx.fillRect(X + 6, Y - 8, 20, TILE + 16); else ctx.fillRect(X - 8, Y + 6, TILE + 16, 20);
+    ctx.strokeStyle = 'rgba(255,220,150,0.5)'; ctx.lineWidth = 1.5;
+    if (vertical) ctx.strokeRect(X + 6, Y - 8, 20, TILE + 16); else ctx.strokeRect(X - 8, Y + 6, TILE + 16, 20);
+    // swing arc
+    ctx.strokeStyle = 'rgba(255,240,200,0.30)'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (vertical) ctx.arc(X + 16, Y + 16, 15, -0.4, 1.2); else ctx.arc(X + 16, Y + 16, 15, 1.2, 2.8);
+    ctx.stroke();
     ctx.fillStyle = d.accent;
     if (vertical) { ctx.fillRect(X + 13, Y, 6, TILE); } else { ctx.fillRect(X, Y + 13, TILE, 6); }
-    ctx.fillStyle = '#0c0d13';
     const posts = vertical ? [[door.x, door.y - 1], [door.x, door.y + 1]] : [[door.x - 1, door.y], [door.x + 1, door.y]];
     for (const [qx, qy] of posts) {
       const PX = FIELD_X + qx * TILE, PY = FIELD_Y + qy * TILE;
-      ctx.fillRect(PX + 9, PY + 9, 14, 14);
-      ctx.strokeStyle = d.accent; ctx.lineWidth = 2; ctx.strokeRect(PX + 9, PY + 9, 14, 14);
+      ctx.fillStyle = '#0c0d13';
+      ctx.fillRect(PX + 7, PY + 7, 18, 18);
+      ctx.strokeStyle = d.accent; ctx.lineWidth = 2.5; ctx.strokeRect(PX + 7, PY + 7, 18, 18);
+      ctx.fillStyle = d.accent;
+      ctx.fillRect(PX + 5, PY + 5, 22, 4); ctx.fillRect(PX + 5, PY + TILE - 9, 22, 4);
+      ctx.fillStyle = 'rgba(255,240,200,0.9)';
+      ctx.beginPath(); ctx.arc(PX + 16, PY + 16, 3, 0, 7); ctx.fill();
     }
     ctx.globalCompositeOperation = 'lighter';
     const g = ctx.createRadialGradient(X + 16, Y + 16, 3, X + 16, Y + 16, 58);
@@ -114,20 +229,108 @@ function drawWalls(ctx, world) {
   }
 }
 
+// One framed canvas: gilt double frame, a picture-light bar on top, and
+// a legible little scene (landscape / portrait / seascape / still life).
+function drawCanvas(ctx, X, Y, W, H, h, accent) {
+  ctx.fillStyle = '#0c0d13'; ctx.fillRect(X - 3, Y - 3, W + 6, H + 6);
+  ctx.strokeStyle = accent; ctx.lineWidth = 2.5; ctx.strokeRect(X - 3, Y - 3, W + 6, H + 6);
+  ctx.strokeStyle = 'rgba(255,240,200,0.55)'; ctx.lineWidth = 1; ctx.strokeRect(X, Y, W, H);
+  ctx.fillStyle = accent; ctx.fillRect(X + W / 2 - 10, Y - 7, 20, 3);
+  const kind = h % 4;
+  ctx.save(); ctx.beginPath(); ctx.rect(X, Y, W, H); ctx.clip();
+  if (kind === 0) { // landscape: sun over hills
+    ctx.fillStyle = '#3a5a7a'; ctx.fillRect(X, Y, W, H);
+    ctx.fillStyle = '#ffd98a'; ctx.beginPath(); ctx.arc(X + W * 0.7, Y + H * 0.35, H * 0.22, 0, 7); ctx.fill();
+    ctx.fillStyle = '#2c4a3a';
+    ctx.beginPath(); ctx.moveTo(X, Y + H); ctx.lineTo(X + W * 0.4, Y + H * 0.45); ctx.lineTo(X + W * 0.75, Y + H); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#1e3628';
+    ctx.beginPath(); ctx.moveTo(X + W * 0.3, Y + H); ctx.lineTo(X + W * 0.7, Y + H * 0.55); ctx.lineTo(X + W, Y + H); ctx.closePath(); ctx.fill();
+  } else if (kind === 1) { // portrait: head and shoulders
+    ctx.fillStyle = '#5e2e3e'; ctx.fillRect(X, Y, W, H);
+    ctx.fillStyle = '#e8c39a'; ctx.beginPath(); ctx.arc(X + W / 2, Y + H * 0.42, H * 0.26, 0, 7); ctx.fill();
+    ctx.fillStyle = '#2a2f45';
+    ctx.beginPath(); ctx.moveTo(X + W * 0.2, Y + H); ctx.quadraticCurveTo(X + W / 2, Y + H * 0.55, X + W * 0.8, Y + H); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffd98a'; ctx.beginPath(); ctx.arc(X + W / 2, Y + H * 0.78, 2.5, 0, 7); ctx.fill();
+  } else if (kind === 2) { // seascape: moon over waves
+    ctx.fillStyle = '#1e3a5e'; ctx.fillRect(X, Y, W, H);
+    ctx.fillStyle = '#f5ecd0'; ctx.beginPath(); ctx.arc(X + W * 0.3, Y + H * 0.3, H * 0.2, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(180,220,255,0.8)'; ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(X + 4, Y + H * (0.55 + i * 0.16));
+      ctx.quadraticCurveTo(X + W * 0.3, Y + H * (0.45 + i * 0.16), X + W * 0.55, Y + H * (0.55 + i * 0.16));
+      ctx.quadraticCurveTo(X + W * 0.8, Y + H * (0.65 + i * 0.16), X + W - 4, Y + H * (0.55 + i * 0.16));
+      ctx.stroke();
+    }
+  } else { // still life: vase and fruit
+    ctx.fillStyle = '#4a3a2a'; ctx.fillRect(X, Y, W, H);
+    ctx.fillStyle = '#7a9cc4';
+    ctx.beginPath();
+    ctx.moveTo(X + W * 0.42, Y + H * 0.35); ctx.lineTo(X + W * 0.58, Y + H * 0.35);
+    ctx.quadraticCurveTo(X + W * 0.66, Y + H * 0.7, X + W * 0.58, Y + H * 0.92);
+    ctx.lineTo(X + W * 0.42, Y + H * 0.92); ctx.quadraticCurveTo(X + W * 0.34, Y + H * 0.7, X + W * 0.42, Y + H * 0.35);
+    ctx.fill();
+    ctx.fillStyle = '#ff8b6e'; ctx.beginPath(); ctx.arc(X + W * 0.38, Y + H * 0.3, 4, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffd98a'; ctx.beginPath(); ctx.arc(X + W * 0.6, Y + H * 0.26, 4, 0, 7); ctx.fill();
+    ctx.fillStyle = '#a8e063'; ctx.beginPath(); ctx.arc(X + W * 0.5, Y + H * 0.2, 3.5, 0, 7); ctx.fill();
+  }
+  ctx.restore();
+}
+
 function drawPaintings(ctx, world) {
   const d = world.contract.district;
+  const grid = world.grid;
+  const at = (x, y) => (x < 0 || y < 0 || x >= COLS || y >= ROWS) ? T_WALL : grid[y * COLS + x];
   for (let x = 2; x < COLS - 1; x += 3) {
-    const X = FIELD_X + x * TILE + 3, Y = FIELD_Y + 4;
-    ctx.fillStyle = '#0c0d13'; ctx.fillRect(X - 2, Y - 2, 58, 26);
-    ctx.strokeStyle = d.accent; ctx.lineWidth = 2; ctx.strokeRect(X - 2, Y - 2, 58, 26);
-    const h = hash(x, 3);
-    ctx.fillStyle = ['#7a4a6b', '#4a6b7a', '#6b7a4a', '#7a5c3a'][h % 4];
-    ctx.fillRect(X, Y, 54, 22);
-    ctx.fillStyle = 'rgba(255,240,200,0.75)';
-    ctx.beginPath(); ctx.arc(X + 14 + (h % 24), Y + 9, 5, 0, 7); ctx.fill();
-    ctx.fillStyle = 'rgba(10,10,20,0.6)';
-    ctx.fillRect(X + 6, Y + 15, 42, 4);
+    drawCanvas(ctx, FIELD_X + x * TILE + 3, FIELD_Y + 4, 54, 22, hash(x, 3), d.accent);
   }
+  // small canvases hung on interior wall runs that face a room below
+  for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
+    if (at(x, y) !== T_WALL || at(x, y + 1) === T_WALL) continue;
+    if ((x * 5 + y * 11) % 7 !== 0) continue;
+    drawCanvas(ctx, FIELD_X + x * TILE + 5, FIELD_Y + y * TILE + 6, 22, 18, hash(x, y), d.accent);
+  }
+}
+
+// Museum furniture per district, chunky enough to read at 768px: every
+// tall cover is a recognisable object (easel, statue, chest, planter,
+// telescope, vitrine, bookshelf, pillar), every low cover a bench,
+// planter, rope barrier or crate. Bright outlines keep cover legible
+// as cover; nothing here moves or blocks beyond its own tile.
+function coverOutline(ctx, X, Y, W, H) {
+  ctx.strokeStyle = 'rgba(255,255,255,0.60)'; ctx.lineWidth = 1.5; ctx.strokeRect(X, Y, W, H);
+}
+function drawStatueFigure(ctx, cx, cy, s, tone) {
+  ctx.fillStyle = tone;
+  ctx.beginPath(); ctx.arc(cx, cy - 9 * s, 4.5 * s, 0, 7); ctx.fill(); // head
+  ctx.beginPath(); // robed body with one raised arm
+  ctx.moveTo(cx - 6 * s, cy + 9 * s); ctx.lineTo(cx - 2.5 * s, cy - 5 * s);
+  ctx.lineTo(cx + 8 * s, cy - 11 * s); ctx.lineTo(cx + 10 * s, cy - 8 * s);
+  ctx.lineTo(cx + 3 * s, cy - 3 * s); ctx.lineTo(cx + 6 * s, cy + 9 * s);
+  ctx.closePath(); ctx.fill();
+}
+function drawFoliage(ctx, X, Y, h, big) {
+  const greens = ['#2c5e35', '#3f7d46', '#57a05e', '#6fb56b'];
+  for (let i = 0; i < (big ? 7 : 5); i++) {
+    ctx.fillStyle = greens[(h >> i) % 4];
+    ctx.beginPath();
+    ctx.arc(X + 8 + ((h >> (i * 2)) % 17), Y + 8 + ((h >> (i * 3 + 1)) % 15), big ? 7 : 5.5, 0, 7);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#ffb3c1';
+  ctx.beginPath(); ctx.arc(X + 10 + (h % 12), Y + 10 + ((h >> 4) % 8), 2.2, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ffe9a8';
+  ctx.beginPath(); ctx.arc(X + 18 + (h % 6), Y + 16 + ((h >> 6) % 6), 2, 0, 7); ctx.fill();
+}
+function drawGem(ctx, cx, cy, s, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 8 * s); ctx.lineTo(cx + 6 * s, cy - 1 * s); ctx.lineTo(cx, cy + 9 * s); ctx.lineTo(cx - 6 * s, cy - 1 * s);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(cx - 6 * s, cy - 1 * s); ctx.lineTo(cx + 6 * s, cy - 1 * s); ctx.moveTo(cx, cy - 8 * s); ctx.lineTo(cx, cy + 9 * s); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.beginPath(); ctx.arc(cx - 2 * s, cy - 4 * s, 1.4 * s, 0, 7); ctx.fill();
 }
 
 function drawCover(ctx, world) {
@@ -138,88 +341,422 @@ function drawCover(ctx, world) {
     if (t !== T_TALL && t !== T_LOW) continue;
     const X = FIELD_X + x * TILE, Y = FIELD_Y + y * TILE;
     const h = hash(x, y);
-    // drop shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(X + 3, Y + 5, TILE - 2, TILE - 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.50)'; ctx.fillRect(X + 3, Y + 6, TILE - 2, TILE - 3);
     if (t === T_LOW) {
-      ctx.fillStyle = d.cover; ctx.fillRect(X + 2, Y + 8, TILE - 4, TILE - 14);
-      ctx.fillStyle = d.coverTop; ctx.fillRect(X + 2, Y + 8, TILE - 4, 5);
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.5;
-      ctx.strokeRect(X + 2, Y + 8, TILE - 4, TILE - 14);
-      if (d.style === 'botanical') {
-        ctx.fillStyle = '#2c5e35';
-        for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(X + 8 + (h >> i * 3) % 18, Y + 12 + (h >> i) % 8, 5, 0, 7); ctx.fill(); }
-      } else {
-        ctx.fillStyle = 'rgba(0,0,0,0.30)';
-        ctx.fillRect(X + 5, Y + 16, TILE - 10, 2); ctx.fillRect(X + 5, Y + 21, TILE - 10, 2);
+      const kind = h % 3;
+      if (kind === 0) { // gallery bench: slats + legs
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 1, Y + 9, TILE - 2, 14);
+        ctx.fillStyle = d.coverTop; ctx.fillRect(X + 1, Y + 9, TILE - 2, 4);
+        coverOutline(ctx, X + 1, Y + 9, TILE - 2, 14);
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.fillRect(X + 4, Y + 16, TILE - 8, 2);
+        ctx.fillStyle = '#0c0d13'; ctx.fillRect(X + 4, Y + 23, 4, 6); ctx.fillRect(X + TILE - 8, Y + 23, 4, 6);
+      } else if (kind === 1) { // low planter with foliage
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 2, Y + 14, TILE - 4, 13);
+        coverOutline(ctx, X + 2, Y + 14, TILE - 4, 13);
+        drawFoliage(ctx, X, Y + 2, h, false);
+      } else { // rope barrier: two posts + sagging velvet rope
+        ctx.fillStyle = '#0c0d13';
+        ctx.fillRect(X + 3, Y + 12, 5, 14); ctx.fillRect(X + TILE - 8, Y + 12, 5, 14);
+        ctx.fillStyle = d.accent;
+        ctx.beginPath(); ctx.arc(X + 5.5, Y + 11, 3.2, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(X + TILE - 5.5, Y + 11, 3.2, 0, 7); ctx.fill();
+        ctx.strokeStyle = d.carpet === '#2c5e35' ? '#a33b4d' : d.carpet; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(X + 6, Y + 13); ctx.quadraticCurveTo(X + 16, Y + 22, X + TILE - 6, Y + 13); ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(X + 6, Y + 12); ctx.quadraticCurveTo(X + 16, Y + 20, X + TILE - 6, Y + 12); ctx.stroke();
       }
       continue;
     }
     const kind = h % 3;
-    if (kind === 0) { // vitrine: glass case with an artifact
-      ctx.fillStyle = d.cover; ctx.fillRect(X + 2, Y + 4, TILE - 4, TILE - 6);
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.5;
-      ctx.strokeRect(X + 2, Y + 4, TILE - 4, TILE - 6);
-      ctx.fillStyle = 'rgba(200,235,255,0.45)'; ctx.fillRect(X + 5, Y + 7, TILE - 10, TILE - 14);
-      ctx.strokeStyle = 'rgba(235,248,255,0.95)'; ctx.lineWidth = 1.5; ctx.strokeRect(X + 5, Y + 7, TILE - 10, TILE - 14);
-      ctx.fillStyle = d.accent;
-      ctx.beginPath();
-      ctx.moveTo(X + 16, Y + 11); ctx.lineTo(X + 22, Y + 18); ctx.lineTo(X + 16, Y + 25); ctx.lineTo(X + 10, Y + 18);
-      ctx.closePath(); ctx.fill();
-    } else if (kind === 1) { // statue on a pedestal
-      ctx.fillStyle = d.cover; ctx.fillRect(X + 6, Y + 18, TILE - 12, TILE - 20);
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.5;
-      ctx.strokeRect(X + 6, Y + 18, TILE - 12, TILE - 20);
-      ctx.fillStyle = d.coverTop;
-      ctx.beginPath(); ctx.arc(X + 16, Y + 10, 5.5, 0, 7); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(X + 9, Y + 20); ctx.lineTo(X + 16, Y + 11); ctx.lineTo(X + 23, Y + 20); ctx.closePath(); ctx.fill();
-    } else { // pillar
-      ctx.fillStyle = d.cover;
-      ctx.beginPath(); ctx.arc(X + 16, Y + 16, 13, 0, 7); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(X + 16, Y + 16, 13, 0, 7); ctx.stroke();
-      ctx.fillStyle = d.coverTop;
-      ctx.beginPath(); ctx.arc(X + 16, Y + 16, 9, 0, 7); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.beginPath(); ctx.arc(X + 12, Y + 12, 3.5, 0, 7); ctx.fill();
+    if (d.style === 'portraits') {
+      if (kind === 0) { // painting on an easel
+        ctx.strokeStyle = '#3a2c18'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(X + 8, Y + 30); ctx.lineTo(X + 16, Y + 8); ctx.lineTo(X + 24, Y + 30); ctx.stroke();
+        drawCanvas(ctx, X + 5, Y + 4, 22, 18, h, d.accent);
+      } else if (kind === 1) { // bust on a plinth
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 8, Y + 18, 16, 12); coverOutline(ctx, X + 8, Y + 18, 16, 12);
+        ctx.fillStyle = d.coverTop; ctx.fillRect(X + 6, Y + 16, 20, 3);
+        ctx.fillStyle = '#e8ddc8';
+        ctx.beginPath(); ctx.arc(X + 16, Y + 9, 5.5, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(X + 9, Y + 17); ctx.quadraticCurveTo(X + 16, Y + 11, X + 23, Y + 17); ctx.closePath(); ctx.fill();
+      } else { // vitrine with a gilt mask
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 3, Y + 5, 26, 25); coverOutline(ctx, X + 3, Y + 5, 26, 25);
+        ctx.fillStyle = 'rgba(200,235,255,0.40)'; ctx.fillRect(X + 6, Y + 8, 20, 16);
+        ctx.fillStyle = '#ffd65c';
+        ctx.beginPath(); ctx.ellipse(X + 16, Y + 16, 6, 7.5, 0, 0, 7); ctx.fill();
+        ctx.fillStyle = '#0c0d13';
+        ctx.beginPath(); ctx.arc(X + 13.5, Y + 14.5, 1.4, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(X + 18.5, Y + 14.5, 1.4, 0, 7); ctx.fill();
+      }
+    } else if (d.style === 'sculpture') {
+      if (kind === 0) { // full statue on a pedestal
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 7, Y + 22, 18, 8); coverOutline(ctx, X + 7, Y + 22, 18, 8);
+        ctx.fillStyle = d.coverTop; ctx.fillRect(X + 5, Y + 20, 22, 3);
+        drawStatueFigure(ctx, X + 16, Y + 13, 1, '#e8f2f0');
+      } else if (kind === 1) { // marble block, half-carved
+        ctx.fillStyle = '#cfd8d4'; ctx.fillRect(X + 5, Y + 7, 22, 22); coverOutline(ctx, X + 5, Y + 7, 22, 22);
+        ctx.strokeStyle = 'rgba(90,110,105,0.7)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(X + 8, Y + 26); ctx.lineTo(X + 16, Y + 12); ctx.lineTo(X + 24, Y + 24); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(X + 5, Y + 7, 22, 4);
+      } else { // vitrine with a glass wing
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 3, Y + 5, 26, 25); coverOutline(ctx, X + 3, Y + 5, 26, 25);
+        ctx.fillStyle = 'rgba(200,235,255,0.40)'; ctx.fillRect(X + 6, Y + 8, 20, 16);
+        ctx.fillStyle = '#b8ffe9';
+        ctx.beginPath();
+        ctx.moveTo(X + 10, Y + 22); ctx.quadraticCurveTo(X + 12, Y + 10, X + 24, Y + 9); ctx.quadraticCurveTo(X + 18, Y + 16, X + 22, Y + 22); ctx.closePath(); ctx.fill();
+      }
+    } else if (d.style === 'vault') {
+      if (kind === 0) { // treasure chest
+        ctx.fillStyle = '#4a2c18'; ctx.fillRect(X + 4, Y + 13, 24, 15); coverOutline(ctx, X + 4, Y + 13, 24, 15);
+        ctx.fillStyle = '#6b4423';
+        ctx.beginPath(); ctx.arc(X + 16, Y + 13, 12, Math.PI, 0); ctx.fill();
+        ctx.strokeStyle = '#ffd65c'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(X + 4, Y + 13); ctx.lineTo(X + 28, Y + 13); ctx.stroke();
+        ctx.fillStyle = '#ffd65c'; ctx.fillRect(X + 13, Y + 15, 6, 7);
+        ctx.fillStyle = '#0c0d13'; ctx.beginPath(); ctx.arc(X + 16, Y + 18, 1.6, 0, 7); ctx.fill();
+      } else if (kind === 1) { // reliquary tower
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 10, Y + 12, 12, 18); coverOutline(ctx, X + 10, Y + 12, 12, 18);
+        ctx.fillStyle = '#ffd65c';
+        ctx.beginPath(); ctx.moveTo(X + 8, Y + 12); ctx.lineTo(X + 16, Y + 3); ctx.lineTo(X + 24, Y + 12); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#ff9d7a'; ctx.beginPath(); ctx.arc(X + 16, Y + 20, 3.5, 0, 7); ctx.fill();
+      } else { // iron safe
+        ctx.fillStyle = '#2e3138'; ctx.fillRect(X + 5, Y + 6, 22, 23); coverOutline(ctx, X + 5, Y + 6, 22, 23);
+        ctx.strokeStyle = '#9aa3ad'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(X + 16, Y + 17, 6, 0, 7); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(X + 16, Y + 11); ctx.lineTo(X + 16, Y + 23); ctx.moveTo(X + 10, Y + 17); ctx.lineTo(X + 22, Y + 17); ctx.stroke();
+      }
+    } else if (d.style === 'botanical') {
+      if (kind === 0) { // big planter with a small tree
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 5, Y + 20, 22, 10); coverOutline(ctx, X + 5, Y + 20, 22, 10);
+        ctx.strokeStyle = '#3a2c18'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(X + 16, Y + 20); ctx.lineTo(X + 16, Y + 12); ctx.stroke();
+        drawFoliage(ctx, X, Y, h, true);
+      } else if (kind === 1) { // glass fern dome
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 6, Y + 24, 20, 6); coverOutline(ctx, X + 6, Y + 24, 20, 6);
+        ctx.fillStyle = 'rgba(200,255,220,0.30)';
+        ctx.beginPath(); ctx.arc(X + 16, Y + 24, 11, Math.PI, 0); ctx.fill();
+        ctx.strokeStyle = 'rgba(220,255,235,0.8)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(X + 16, Y + 24, 11, Math.PI, 0); ctx.stroke();
+        ctx.strokeStyle = '#57a05e'; ctx.lineWidth = 2;
+        for (const a of [-0.6, 0, 0.6]) { ctx.beginPath(); ctx.moveTo(X + 16, Y + 24); ctx.quadraticCurveTo(X + 16 + a * 12, Y + 17, X + 16 + a * 16, Y + 14); ctx.stroke(); }
+      } else { // flower bed
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 3, Y + 16, 26, 13); coverOutline(ctx, X + 3, Y + 16, 26, 13);
+        drawFoliage(ctx, X, Y + 3, h, true);
+      }
+    } else if (d.style === 'dome') {
+      if (kind === 0) { // telescope on a tripod
+        ctx.strokeStyle = '#8a93b8'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(X + 16, Y + 18); ctx.lineTo(X + 9, Y + 29); ctx.moveTo(X + 16, Y + 18); ctx.lineTo(X + 23, Y + 29); ctx.moveTo(X + 16, Y + 18); ctx.lineTo(X + 16, Y + 29); ctx.stroke();
+        ctx.strokeStyle = '#c9d6ff'; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(X + 9, Y + 20); ctx.lineTo(X + 23, Y + 7); ctx.stroke();
+        ctx.fillStyle = '#ffd65c'; ctx.beginPath(); ctx.arc(X + 24, Y + 6, 2.5, 0, 7); ctx.fill();
+      } else if (kind === 1) { // orrery: rings and planets
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 6, Y + 24, 20, 6); coverOutline(ctx, X + 6, Y + 24, 20, 6);
+        ctx.strokeStyle = '#c9a44d'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.ellipse(X + 16, Y + 15, 11, 5, 0, 0, 7); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(X + 16, Y + 15, 7, 3.2, 0.5, 0, 7); ctx.stroke();
+        ctx.fillStyle = '#ffd65c'; ctx.beginPath(); ctx.arc(X + 16, Y + 15, 3, 0, 7); ctx.fill();
+        ctx.fillStyle = '#7fb0ff'; ctx.beginPath(); ctx.arc(X + 26, Y + 13, 2.2, 0, 7); ctx.fill();
+        ctx.fillStyle = '#ff9d7a'; ctx.beginPath(); ctx.arc(X + 11, Y + 18, 1.8, 0, 7); ctx.fill();
+      } else { // star globe on a stand
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 9, Y + 24, 14, 6); coverOutline(ctx, X + 9, Y + 24, 14, 6);
+        ctx.fillStyle = '#2c3a6e'; ctx.beginPath(); ctx.arc(X + 16, Y + 14, 9.5, 0, 7); ctx.fill();
+        ctx.strokeStyle = 'rgba(200,215,255,0.8)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(X + 16, Y + 14, 9.5, 0, 7); ctx.stroke();
+        ctx.fillStyle = '#ffe9a8';
+        for (const [dx, dy] of [[-4, -3], [3, -5], [5, 2], [-2, 4]]) { ctx.beginPath(); ctx.arc(X + 16 + dx, Y + 14 + dy, 1.3, 0, 7); ctx.fill(); }
+      }
+    } else if (d.style === 'jewel') {
+      if (kind === 0) { // vitrine with a big gem
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 3, Y + 5, 26, 25); coverOutline(ctx, X + 3, Y + 5, 26, 25);
+        ctx.fillStyle = 'rgba(235,220,255,0.38)'; ctx.fillRect(X + 6, Y + 8, 20, 16);
+        drawGem(ctx, X + 16, Y + 16, 1.1, '#d79bff');
+      } else if (kind === 1) { // crown on a cushion stand
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 8, Y + 20, 16, 9); coverOutline(ctx, X + 8, Y + 20, 16, 9);
+        ctx.fillStyle = '#7a2c4a'; ctx.fillRect(X + 7, Y + 17, 18, 4);
+        ctx.fillStyle = '#ffd65c';
+        ctx.beginPath();
+        ctx.moveTo(X + 9, Y + 17); ctx.lineTo(X + 10, Y + 9); ctx.lineTo(X + 13.5, Y + 14); ctx.lineTo(X + 16, Y + 7); ctx.lineTo(X + 18.5, Y + 14); ctx.lineTo(X + 22, Y + 9); ctx.lineTo(X + 23, Y + 17);
+        ctx.closePath(); ctx.fill();
+        drawGem(ctx, X + 16, Y + 14, 0.45, '#ff5c8a');
+      } else { // ring display case
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 4, Y + 9, 24, 20); coverOutline(ctx, X + 4, Y + 9, 24, 20);
+        ctx.fillStyle = 'rgba(235,220,255,0.35)'; ctx.fillRect(X + 7, Y + 12, 18, 12);
+        ctx.strokeStyle = '#ffd65c'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(X + 16, Y + 19, 4.5, 0, 7); ctx.stroke();
+        drawGem(ctx, X + 16, Y + 13, 0.5, '#7fb0ff');
+      }
+    } else if (d.style === 'archive') {
+      if (kind === 0) { // bookshelf with coloured spines
+        ctx.fillStyle = '#3a2c18'; ctx.fillRect(X + 3, Y + 4, 26, 26); coverOutline(ctx, X + 3, Y + 4, 26, 26);
+        const spines = ['#a33b4d', '#3d6b8a', '#4d8a5c', '#c49a5e', '#715ca3', '#8a4a56'];
+        for (let r = 0; r < 2; r++) for (let i = 0; i < 5; i++) {
+          ctx.fillStyle = spines[(h + r * 5 + i) % 6];
+          ctx.fillRect(X + 5 + i * 5, Y + 7 + r * 12, 3.5, 9);
+        }
+        ctx.fillStyle = '#241c10'; ctx.fillRect(X + 3, Y + 17, 26, 2);
+      } else if (kind === 1) { // scroll rack
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 5, Y + 8, 22, 21); coverOutline(ctx, X + 5, Y + 8, 22, 21);
+        for (let i = 0; i < 3; i++) {
+          ctx.fillStyle = '#e8ddc8';
+          ctx.beginPath(); ctx.ellipse(X + 11 + i * 5.5, Y + 15, 2.4, 6, 0, 0, 7); ctx.fill();
+          ctx.fillStyle = '#a33b4d'; ctx.fillRect(X + 9 + i * 5.5, Y + 14, 4.5, 2);
+        }
+        ctx.fillStyle = '#e8ddc8'; ctx.fillRect(X + 8, Y + 23, 16, 3.5);
+      } else { // book cart with a stack
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 4, Y + 20, 24, 7); coverOutline(ctx, X + 4, Y + 20, 24, 7);
+        ctx.fillStyle = '#0c0d13';
+        ctx.beginPath(); ctx.arc(X + 9, Y + 29, 2.5, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(X + 23, Y + 29, 2.5, 0, 7); ctx.fill();
+        const spines = ['#a33b4d', '#3d6b8a', '#c49a5e'];
+        for (let i = 0; i < 3; i++) { ctx.fillStyle = spines[(h + i) % 3]; ctx.fillRect(X + 8 + i * 2, Y + 15 - i * 4, 15, 3.5); }
+      }
+    } else { // rotunda
+      if (kind === 0) { // pillar with capital and base
+        ctx.fillStyle = d.cover;
+        ctx.beginPath(); ctx.arc(X + 16, Y + 16, 12, 0, 7); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(X + 16, Y + 16, 12, 0, 7); ctx.stroke();
+        ctx.fillStyle = d.coverTop;
+        ctx.beginPath(); ctx.arc(X + 16, Y + 16, 8, 0, 7); ctx.fill();
+        ctx.strokeStyle = 'rgba(20,26,40,0.5)'; ctx.lineWidth = 1.5;
+        for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; ctx.beginPath(); ctx.moveTo(X + 16 + Math.cos(a) * 4, Y + 16 + Math.sin(a) * 4); ctx.lineTo(X + 16 + Math.cos(a) * 8, Y + 16 + Math.sin(a) * 8); ctx.stroke(); }
+        ctx.fillStyle = 'rgba(255,255,255,0.4)';
+        ctx.beginPath(); ctx.arc(X + 12, Y + 12, 3, 0, 7); ctx.fill();
+      } else if (kind === 1) { // statue on a pedestal
+        ctx.fillStyle = d.cover; ctx.fillRect(X + 7, Y + 22, 18, 8); coverOutline(ctx, X + 7, Y + 22, 18, 8);
+        ctx.fillStyle = d.coverTop; ctx.fillRect(X + 5, Y + 20, 22, 3);
+        drawStatueFigure(ctx, X + 16, Y + 13, 1, '#e8e4f0');
+      } else { // fountain basin
+        ctx.fillStyle = d.cover;
+        ctx.beginPath(); ctx.ellipse(X + 16, Y + 19, 13, 9, 0, 0, 7); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.ellipse(X + 16, Y + 19, 13, 9, 0, 0, 7); ctx.stroke();
+        ctx.fillStyle = '#7fb0d8';
+        ctx.beginPath(); ctx.ellipse(X + 16, Y + 18, 10, 6.5, 0, 0, 7); ctx.fill();
+        ctx.strokeStyle = 'rgba(220,240,255,0.9)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(X + 16, Y + 17); ctx.quadraticCurveTo(X + 12, Y + 8, X + 9, Y + 15); ctx.moveTo(X + 16, Y + 17); ctx.quadraticCurveTo(X + 20, Y + 8, X + 23, Y + 15); ctx.stroke();
+        ctx.fillStyle = '#eaf6ff'; ctx.beginPath(); ctx.arc(X + 16, Y + 16, 2.2, 0, 7); ctx.fill();
+      }
     }
   }
 }
 
+// The exhibit object itself, chosen from its name so the thing on the
+// pedestal matches the checklist: dancer, hart, book, mask, crown,
+// orrery rings, orchid, vial, finch, snail, bell, chalice, key, gem.
+function drawExhibitObject(ctx, name, cx, cy, accent) {
+  const n = name.toLowerCase();
+  ctx.save();
+  if (n.includes('dancer') || n.includes('duchess') || n.includes('saint')) {
+    drawStatueFigure(ctx, cx, cy, 1.25, '#f2ead8');
+  } else if (n.includes('hart')) { // stag head with antlers
+    ctx.strokeStyle = '#e8ddc8'; ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 3, cy - 4); ctx.lineTo(cx - 10, cy - 13); ctx.moveTo(cx - 7, cy - 9); ctx.lineTo(cx - 12, cy - 10);
+    ctx.moveTo(cx + 3, cy - 4); ctx.lineTo(cx + 10, cy - 13); ctx.moveTo(cx + 7, cy - 9); ctx.lineTo(cx + 12, cy - 10);
+    ctx.stroke();
+    ctx.fillStyle = '#c9a06a';
+    ctx.beginPath(); ctx.ellipse(cx, cy, 6, 8, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#0c0d13';
+    ctx.beginPath(); ctx.arc(cx - 2.5, cy - 2, 1.3, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx + 2.5, cy - 2, 1.3, 0, 7); ctx.fill();
+  } else if (n.includes('psalm') || n.includes('ledger') || n.includes('atlas') || n.includes('folio') || n.includes('index') || n.includes('chart')) {
+    ctx.fillStyle = '#7a2c3a'; ctx.fillRect(cx - 11, cy - 8, 22, 15);
+    ctx.fillStyle = '#f2ead8';
+    ctx.beginPath(); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx - 9, cy - 8); ctx.lineTo(cx - 9, cy + 5); ctx.lineTo(cx, cy + 3); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx + 9, cy - 8); ctx.lineTo(cx + 9, cy + 5); ctx.lineTo(cx, cy + 3); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(60,50,30,0.7)'; ctx.lineWidth = 1.2;
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(cx + s * 2, cy - 3 + i * 3); ctx.lineTo(cx + s * 7.5, cy - 4 + i * 3); ctx.stroke(); }
+  } else if (n.includes('mask')) {
+    ctx.fillStyle = '#ffd65c';
+    ctx.beginPath(); ctx.ellipse(cx, cy, 8, 10.5, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#0c0d13';
+    ctx.beginPath(); ctx.ellipse(cx - 3.2, cy - 2, 1.8, 2.6, 0, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx + 3.2, cy - 2, 1.8, 2.6, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#0c0d13'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(cx, cy + 3.5, 3.5, 0.2, Math.PI - 0.2); ctx.stroke();
+    drawGem(ctx, cx, cy - 8.5, 0.5, '#ff5c8a');
+  } else if (n.includes('crown')) {
+    ctx.fillStyle = '#ffd65c';
+    ctx.beginPath();
+    ctx.moveTo(cx - 11, cy + 7); ctx.lineTo(cx - 10, cy - 6); ctx.lineTo(cx - 5, cy + 1); ctx.lineTo(cx, cy - 9); ctx.lineTo(cx + 5, cy + 1); ctx.lineTo(cx + 10, cy - 6); ctx.lineTo(cx + 11, cy + 7);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#c49a2e'; ctx.fillRect(cx - 11, cy + 4, 22, 3);
+    drawGem(ctx, cx, cy + 1, 0.6, '#5cc8ff');
+    drawGem(ctx, cx - 7, cy + 3, 0.4, '#ff5c8a');
+    drawGem(ctx, cx + 7, cy + 3, 0.4, '#7dff9a');
+  } else if (n.includes('astrolabe') || n.includes('orrery') || n.includes('dial') || n.includes('meridian')) {
+    ctx.strokeStyle = '#c9a44d'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(cx, cy, 10, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(cx, cy, 10, 4.2, 0.6, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(cx, cy, 4.2, 10, 0.6, 0, 7); ctx.stroke();
+    ctx.fillStyle = '#ffd65c'; ctx.beginPath(); ctx.arc(cx, cy, 3, 0, 7); ctx.fill();
+    ctx.fillStyle = '#7fb0ff'; ctx.beginPath(); ctx.arc(cx + 9, cy - 5, 2.4, 0, 7); ctx.fill();
+  } else if (n.includes('orchid') || n.includes('fern') || n.includes('seed')) {
+    ctx.strokeStyle = '#57a05e'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(cx, cy + 9); ctx.quadraticCurveTo(cx - 2, cy, cx, cy - 7); ctx.stroke();
+    ctx.fillStyle = '#ff9dc4';
+    for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; ctx.beginPath(); ctx.ellipse(cx + Math.cos(a) * 5, cy - 8 + Math.sin(a) * 5, 4, 2.6, a, 0, 7); ctx.fill(); }
+    ctx.fillStyle = '#ffe9a8'; ctx.beginPath(); ctx.arc(cx, cy - 8, 2.4, 0, 7); ctx.fill();
+    ctx.fillStyle = '#57a05e';
+    ctx.beginPath(); ctx.ellipse(cx - 6, cy + 5, 5, 2.2, -0.5, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx + 6, cy + 3, 5, 2.2, 0.5, 0, 7); ctx.fill();
+  } else if (n.includes('vial')) {
+    ctx.fillStyle = 'rgba(190,235,255,0.85)';
+    ctx.beginPath();
+    ctx.moveTo(cx - 3, cy - 10); ctx.lineTo(cx + 3, cy - 10); ctx.lineTo(cx + 3, cy - 4);
+    ctx.quadraticCurveTo(cx + 9, cy + 1, cx + 7, cy + 7); ctx.quadraticCurveTo(cx, cy + 10, cx - 7, cy + 7);
+    ctx.quadraticCurveTo(cx - 9, cy + 1, cx - 3, cy - 4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#7fb0ff';
+    ctx.beginPath(); ctx.ellipse(cx, cy + 5, 6, 3.5, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffd65c'; ctx.beginPath(); ctx.arc(cx + 2, cy - 6, 1.6, 0, 7); ctx.fill();
+  } else if (n.includes('finch')) {
+    ctx.fillStyle = '#7fb0ff';
+    ctx.beginPath(); ctx.ellipse(cx, cy + 1, 8, 6, -0.3, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx + 6, cy - 4, 4, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffd65c';
+    ctx.beginPath(); ctx.moveTo(cx + 9.5, cy - 4); ctx.lineTo(cx + 13, cy - 3); ctx.lineTo(cx + 9.5, cy - 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#3d6b8a';
+    ctx.beginPath(); ctx.ellipse(cx - 1, cy, 5, 3, -0.4, 0, 7); ctx.fill();
+    ctx.fillStyle = '#0c0d13'; ctx.beginPath(); ctx.arc(cx + 7, cy - 5, 1.2, 0, 7); ctx.fill();
+  } else if (n.includes('snail')) {
+    ctx.fillStyle = '#e8ddc8';
+    ctx.beginPath(); ctx.ellipse(cx, cy + 5, 10, 4, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#d79bff';
+    ctx.beginPath(); ctx.arc(cx - 2, cy - 1, 7, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(cx - 2, cy - 1, 4, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx - 2, cy - 1, 1.8, 0, 7); ctx.stroke();
+    ctx.strokeStyle = '#e8ddc8'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(cx + 8, cy + 3); ctx.lineTo(cx + 11, cy - 3); ctx.moveTo(cx + 6, cy + 3); ctx.lineTo(cx + 7, cy - 4); ctx.stroke();
+  } else if (n.includes('bell')) {
+    ctx.fillStyle = '#ffd65c';
+    ctx.beginPath();
+    ctx.moveTo(cx - 3, cy - 9); ctx.quadraticCurveTo(cx - 9, cy - 2, cx - 9, cy + 5); ctx.lineTo(cx - 11, cy + 8); ctx.lineTo(cx + 11, cy + 8); ctx.lineTo(cx + 9, cy + 5);
+    ctx.quadraticCurveTo(cx + 9, cy - 2, cx + 3, cy - 9); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#c49a2e'; ctx.beginPath(); ctx.arc(cx, cy + 9.5, 2.4, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(cx - 6, cy - 5, 3, 9);
+  } else if (n.includes('chalice') || n.includes('reliquary')) {
+    ctx.fillStyle = '#ffd65c';
+    ctx.beginPath(); ctx.moveTo(cx - 8, cy - 9); ctx.lineTo(cx + 8, cy - 9); ctx.quadraticCurveTo(cx + 7, cy + 1, cx, cy + 2); ctx.quadraticCurveTo(cx - 7, cy + 1, cx - 8, cy - 9); ctx.fill();
+    ctx.fillRect(cx - 1.5, cy + 2, 3, 5);
+    ctx.fillRect(cx - 6, cy + 7, 12, 2.5);
+    drawGem(ctx, cx, cy - 4, 0.55, '#ff5c8a');
+  } else if (n.includes('key')) {
+    ctx.strokeStyle = '#ffd65c'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(cx - 5, cy, 5, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + 11, cy); ctx.stroke();
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(cx + 8, cy); ctx.lineTo(cx + 8, cy + 5); ctx.moveTo(cx + 11, cy); ctx.lineTo(cx + 11, cy + 6); ctx.stroke();
+  } else if (n.includes('wing')) {
+    ctx.fillStyle = '#b8ffe9';
+    ctx.beginPath();
+    ctx.moveTo(cx - 9, cy + 8); ctx.quadraticCurveTo(cx - 6, cy - 8, cx + 11, cy - 10); ctx.quadraticCurveTo(cx + 4, cy - 2, cx + 9, cy + 3); ctx.quadraticCurveTo(cx, cy + 4, cx - 9, cy + 8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(60,140,120,0.8)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(cx - 6, cy + 5); ctx.quadraticCurveTo(cx, cy - 2, cx + 7, cy - 7); ctx.stroke();
+  } else if (n.includes('cameo') || n.includes('heart') || n.includes('stone') || n.includes('exhibit')) {
+    drawGem(ctx, cx, cy, 1.3, accent);
+  } else {
+    drawGem(ctx, cx, cy, 1.3, '#ffd65c');
+  }
+  ctx.restore();
+}
+
 function drawExitAndLoot(ctx, world) {
   const { contract, alarm } = world;
+  const d = contract.district;
   const ex = px(contract.exit), ey = py(contract.exit);
   const locked = alarm.lockdown > 0;
-  // the exit tile itself; its words live on the pill drawn late in
+  // the exit gate: an arched museum doorway with posts, a lintel, steps
+  // and a glowing pool; its words live on the pill drawn late in
   // drawExitLabel, where no route line or cone can cross them
+  ctx.globalCompositeOperation = 'lighter';
+  const eg = ctx.createRadialGradient(ex, ey, 4, ex, ey, 62);
+  eg.addColorStop(0, locked ? 'rgba(255,92,110,0.20)' : 'rgba(61,220,132,0.20)');
+  eg.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = eg; ctx.fillRect(ex - 62, ey - 62, 124, 124);
+  ctx.globalCompositeOperation = 'source-over';
   ctx.fillStyle = locked ? '#5c1f28' : '#173d2a';
   ctx.fillRect(ex - 24, ey - 24, 48, 48);
   ctx.strokeStyle = locked ? '#ff5c6e' : '#3ddc84'; ctx.lineWidth = 3;
   ctx.strokeRect(ex - 24, ey - 24, 48, 48);
+  // arch posts + lintel
+  ctx.fillStyle = locked ? '#8c3547' : '#2a6b4a';
+  ctx.fillRect(ex - 27, ey - 26, 7, 52); ctx.fillRect(ex + 20, ey - 26, 7, 52);
+  ctx.fillRect(ex - 29, ey - 30, 58, 7);
+  ctx.fillStyle = locked ? '#ffb3ba' : '#8affc1';
+  ctx.beginPath(); ctx.arc(ex - 23.5, ey - 26, 2.5, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(ex + 23.5, ey - 26, 2.5, 0, 7); ctx.fill();
+  // steps
+  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  ctx.fillRect(ex - 18, ey + 16, 36, 3); ctx.fillRect(ex - 13, ey + 21, 26, 3);
   ctx.fillStyle = locked ? '#ff8b96' : '#8affc1';
   ctx.beginPath();
-  ctx.moveTo(ex, ey - 12); ctx.lineTo(ex + 9, ey); ctx.lineTo(ex, ey + 12); ctx.lineTo(ex - 9, ey);
+  ctx.moveTo(ex, ey - 13); ctx.lineTo(ex + 10, ey - 1); ctx.lineTo(ex, ey + 11); ctx.lineTo(ex - 10, ey - 1);
   ctx.closePath(); ctx.fill();
+  ctx.fillStyle = locked ? '#5c1f28' : '#173d2a';
+  ctx.beginPath();
+  ctx.moveTo(ex, ey - 6); ctx.lineTo(ex + 4.5, ey - 1); ctx.lineTo(ex, ey + 4); ctx.lineTo(ex - 4.5, ey - 1);
+  ctx.closePath(); ctx.fill();
+  if (locked) { // chains across a sealed gate
+    ctx.strokeStyle = 'rgba(255,180,190,0.85)'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(ex - 20, ey - 18); ctx.lineTo(ex + 20, ey + 14); ctx.moveTo(ex + 20, ey - 18); ctx.lineTo(ex - 20, ey + 14); ctx.stroke();
+    ctx.fillStyle = '#ffd65c'; ctx.fillRect(ex - 5, ey - 2, 10, 8);
+    ctx.fillStyle = '#0c0d13'; ctx.beginPath(); ctx.arc(ex, ey + 2, 1.8, 0, 7); ctx.fill();
+  }
   // entry door (the ENTRY label itself is drawn last, in drawEntryLabel, so a
   // guard or cone over the start tile can never cover it)
   const sx = px(contract.start), sy = py(contract.start);
   ctx.strokeStyle = 'rgba(200,210,255,0.55)'; ctx.lineWidth = 2;
   ctx.strokeRect(sx - 20, sy - 20, 40, 40);
+  ctx.strokeStyle = 'rgba(200,210,255,0.30)';
+  ctx.beginPath(); ctx.arc(sx, sy, 13, 0, 7); ctx.stroke();
 
   for (const l of contract.loot) {
     if (l.taken) continue;
     const lx = px(l), ly = py(l);
-    ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(lx - 11, ly + 4, 22, 8);
-    ctx.fillStyle = '#4a3a1a'; ctx.fillRect(lx - 9, ly - 2, 18, 10);
-    const pulse = 0.75 + 0.25 * Math.sin(world.time * 3 + lx);
-    ctx.fillStyle = `rgba(255,210,90,${pulse})`;
-    ctx.beginPath();
-    ctx.moveTo(lx, ly - 16); ctx.lineTo(lx + 8, ly - 6); ctx.lineTo(lx, ly + 2); ctx.lineTo(lx - 8, ly - 6);
-    ctx.closePath(); ctx.fill();
+    // spotlight cone + pool: the exhibit is lit like a museum piece
+    ctx.globalCompositeOperation = 'lighter';
+    const sg = ctx.createRadialGradient(lx, ly - 6, 3, lx, ly - 6, 46);
+    sg.addColorStop(0, 'rgba(255,232,170,0.30)'); sg.addColorStop(1, 'rgba(255,232,170,0)');
+    ctx.fillStyle = sg; ctx.fillRect(lx - 46, ly - 52, 92, 92);
+    ctx.fillStyle = 'rgba(255,240,200,0.10)';
+    ctx.beginPath(); ctx.moveTo(lx - 4, ly - 44); ctx.lineTo(lx + 4, ly - 44); ctx.lineTo(lx + 20, ly + 10); ctx.lineTo(lx - 20, ly + 10); ctx.closePath(); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    // pedestal: wide base, column, top slab — big enough to read
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.beginPath(); ctx.ellipse(lx, ly + 17, 22, 6, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#2e2a22'; ctx.fillRect(lx - 19, ly + 11, 38, 6);
+    ctx.fillStyle = '#4a4232'; ctx.fillRect(lx - 11, ly - 1, 22, 12);
+    ctx.fillStyle = '#6b5f45'; ctx.fillRect(lx - 11, ly - 1, 5, 12);
+    ctx.fillStyle = '#8a7a55'; ctx.fillRect(lx - 16, ly - 5, 32, 5);
+    ctx.strokeStyle = 'rgba(255,230,170,0.55)'; ctx.lineWidth = 1.5;
+    ctx.strokeRect(lx - 16, ly - 5, 32, 5);
+    ctx.fillStyle = '#ffd65c'; ctx.fillRect(lx - 5, ly + 4, 10, 3.5); // brass plaque
+    drawExhibitObject(ctx, l.name, lx, ly - 16, d.accent);
+    // sparkles
+    const pulse = 0.6 + 0.4 * Math.sin(world.time * 3 + lx);
+    ctx.strokeStyle = `rgba(255,240,190,${pulse})`; ctx.lineWidth = 1.8;
+    for (const [ox, oy, s] of [[-16, -26, 4], [17, -20, 3]]) {
+      ctx.beginPath();
+      ctx.moveTo(lx + ox, ly + oy - s); ctx.lineTo(lx + ox, ly + oy + s);
+      ctx.moveTo(lx + ox - s, ly + oy); ctx.lineTo(lx + ox + s, ly + oy);
+      ctx.stroke();
+    }
     ctx.font = 'bold 18px system-ui, sans-serif'; ctx.textAlign = 'center';
     const lw = ctx.measureText(l.name).width + 16;
-    ctx.fillStyle = 'rgba(8,8,14,0.88)'; ctx.fillRect(lx - lw / 2, ly - 40, lw, 24);
-    ctx.strokeStyle = 'rgba(255,214,90,0.7)'; ctx.lineWidth = 1.5; ctx.strokeRect(lx - lw / 2, ly - 40, lw, 24);
-    ctx.fillStyle = '#ffe9a8'; ctx.fillText(l.name, lx, ly - 22);
+    // step the name pill up and aside when the thief (and his clear pill)
+    // stands on the exhibit, so the words are never covered
+    const pdx = (world.player.x + FIELD_X) - lx, pdy = (world.player.y + FIELD_Y) - ly;
+    const crowded = Math.hypot(pdx, pdy) < 170;
+    const labX = Math.max(lw / 2 + 4, Math.min(COLS * TILE - lw / 2 - 4, lx + (crowded ? (pdx >= 0 ? -78 : 78) : 0)));
+    const labY = Math.max(FIELD_Y + 4, ly - 52 - (crowded ? 48 : 0));
+    ctx.fillStyle = 'rgba(8,8,14,0.88)'; ctx.fillRect(labX - lw / 2, labY, lw, 24);
+    ctx.strokeStyle = 'rgba(255,214,90,0.7)'; ctx.lineWidth = 1.5; ctx.strokeRect(labX - lw / 2, labY, lw, 24);
+    ctx.fillStyle = '#ffe9a8'; ctx.fillText(l.name, labX, labY + 18);
   }
 }
 
@@ -301,38 +838,77 @@ function drawCones(ctx, world) {
 
 function drawGuard(ctx, world, g) {
   const x = g.x + FIELD_X, y = g.y + FIELD_Y;
+  const f = g.facing, perp = f + Math.PI / 2;
+  const uni = g.reinforcement ? '#5c2430' : '#26355e';
+  const uniDark = g.reinforcement ? '#3d1620' : '#182444';
+  const capC = g.reinforcement ? '#8c3547' : '#3d5a99';
+  // shadow + walking feet (phase from time so patrols stride)
   ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.beginPath(); ctx.ellipse(x, y + 14, 17, 7, 0, 0, 7); ctx.fill();
-  // body: navy uniform with shoulders, cap, and a lit lantern in hand —
-  // drawn 1.4x so the actor reads as a character at 768px, not a dot
-  // (collision stays on the tile grid)
-  const perp = g.facing + Math.PI / 2;
-  ctx.fillStyle = g.reinforcement ? '#4a1d27' : '#1d2a4a';
+  ctx.beginPath(); ctx.ellipse(x, y + 16, 19, 7.5, 0, 0, 7); ctx.fill();
+  const stride = Math.sin(world.time * 7 + g.id * 2) * 5;
+  ctx.fillStyle = '#0c0d13';
   for (const s of [-1, 1]) {
-    ctx.beginPath(); ctx.arc(x + Math.cos(perp) * 15 * s, y + Math.sin(perp) * 15 * s, 8, 0, 7); ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(x + Math.cos(perp) * 9 * s + Math.cos(f) * stride * s, y + Math.sin(perp) * 9 * s + Math.sin(f) * stride * s + 6, 5, 3.2, f, 0, 7);
+    ctx.fill();
   }
-  ctx.fillStyle = g.reinforcement ? '#5c2430' : '#26355e';
-  ctx.beginPath(); ctx.arc(x, y, 20, 0, 7); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 3; ctx.stroke();
-  // lantern: warm glow at the guard's leading hand
-  const lx = x + Math.cos(g.facing - 0.7) * 22, ly = y + Math.sin(g.facing - 0.7) * 22;
-  ctx.globalCompositeOperation = 'lighter';
-  const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, 30);
-  lg.addColorStop(0, 'rgba(255,224,160,0.55)'); lg.addColorStop(1, 'rgba(255,224,160,0)');
-  ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(lx, ly, 30, 0, 7); ctx.fill();
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.fillStyle = '#ffe9a8';
-  ctx.beginPath(); ctx.arc(lx, ly, 4.5, 0, 7); ctx.fill();
-  ctx.strokeStyle = 'rgba(20,16,6,0.9)'; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.fillStyle = '#e8c39a';
-  ctx.beginPath(); ctx.arc(x + Math.cos(g.facing) * 4.5, y + Math.sin(g.facing) * 4.5, 9, 0, 7); ctx.fill();
-  ctx.fillStyle = g.reinforcement ? '#8c3547' : '#3d5a99';
-  ctx.beginPath(); ctx.arc(x + Math.cos(g.facing) * 4.5, y + Math.sin(g.facing) * 4.5, 9, g.facing - 1.2, g.facing + 1.2); ctx.fill();
-  ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 4;
+  // arms: lantern arm forward, free arm back — a figure, not a disc
+  ctx.strokeStyle = uniDark; ctx.lineWidth = 8; ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(x + Math.cos(g.facing) * 14, y + Math.sin(g.facing) * 14);
-  ctx.lineTo(x + Math.cos(g.facing) * 24, y + Math.sin(g.facing) * 24);
+  ctx.moveTo(x + Math.cos(perp) * 14, y + Math.sin(perp) * 14);
+  ctx.lineTo(x + Math.cos(f - 0.65) * 25, y + Math.sin(f - 0.65) * 25);
   ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - Math.cos(perp) * 14, y - Math.sin(perp) * 14);
+  ctx.lineTo(x + Math.cos(f + 2.6) * 22, y + Math.sin(f + 2.6) * 22);
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+  // torso: uniform disc with shoulder pads, belt line and a brass badge
+  ctx.fillStyle = uniDark;
+  for (const s of [-1, 1]) {
+    ctx.beginPath(); ctx.arc(x + Math.cos(perp) * 16 * s, y + Math.sin(perp) * 16 * s, 8.5, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = uni;
+  ctx.beginPath(); ctx.arc(x, y, 21, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(x, y, 15.5, f + 2.2, f + 4.1); ctx.stroke(); // belt arc behind
+  ctx.fillStyle = '#ffd65c'; // badge
+  ctx.beginPath(); ctx.arc(x + Math.cos(f - 0.9) * 12, y + Math.sin(f - 0.9) * 12, 3, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.85)'; // collar buttons
+  ctx.beginPath(); ctx.arc(x + Math.cos(f) * 13, y + Math.sin(f) * 13, 1.8, 0, 7); ctx.fill();
+  // lantern: a caged lamp with a handle and flame at the leading hand
+  const lx = x + Math.cos(f - 0.65) * 28, ly = y + Math.sin(f - 0.65) * 28;
+  ctx.globalCompositeOperation = 'lighter';
+  const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, 36);
+  lg.addColorStop(0, 'rgba(255,224,160,0.60)'); lg.addColorStop(1, 'rgba(255,224,160,0)');
+  ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(lx, ly, 36, 0, 7); ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.strokeStyle = '#2a2110'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(lx, ly - 6, 4, Math.PI, 0); ctx.stroke(); // handle
+  ctx.fillStyle = '#ffe9a8'; ctx.fillRect(lx - 5, ly - 5, 10, 11);
+  ctx.strokeStyle = '#2a2110'; ctx.lineWidth = 1.8; ctx.strokeRect(lx - 5, ly - 5, 10, 11);
+  ctx.beginPath(); ctx.moveTo(lx, ly - 5); ctx.lineTo(lx, ly + 6); ctx.stroke();
+  ctx.fillStyle = '#ffb84d';
+  ctx.beginPath(); ctx.moveTo(lx, ly - 3.5); ctx.quadraticCurveTo(lx + 2.6, ly, lx, ly + 3); ctx.quadraticCurveTo(lx - 2.6, ly, lx, ly - 3.5); ctx.fill();
+  // head + peaked cap with a brim toward facing; backup wears a red plume
+  const hx = x + Math.cos(f) * 4.5, hy = y + Math.sin(f) * 4.5;
+  ctx.fillStyle = '#e8c39a';
+  ctx.beginPath(); ctx.arc(hx, hy, 9.5, 0, 7); ctx.fill();
+  ctx.fillStyle = capC;
+  ctx.beginPath(); ctx.arc(hx, hy, 9.5, f - 1.35, f + 1.35); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#ffd65c'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(hx, hy, 9.5, f - 0.55, f + 0.55); ctx.stroke(); // brim edge
+  ctx.fillStyle = '#ffd65c';
+  ctx.beginPath(); ctx.arc(hx + Math.cos(f) * 6, hy + Math.sin(f) * 6, 2, 0, 7); ctx.fill(); // cap badge
+  if (g.reinforcement) {
+    ctx.fillStyle = '#ff5c6e';
+    ctx.beginPath();
+    ctx.moveTo(hx - Math.cos(f) * 3, hy - Math.sin(f) * 3);
+    ctx.lineTo(hx - Math.cos(f) * 12 - Math.cos(perp) * 3, hy - Math.sin(f) * 12 - Math.sin(perp) * 3);
+    ctx.lineTo(hx - Math.cos(f) * 13 + Math.cos(perp) * 2, hy - Math.sin(f) * 13 + Math.sin(perp) * 2);
+    ctx.closePath(); ctx.fill();
+  }
   // detection meter: a big ring around the guard's head
   const hot = g.meter / 100;
   ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 7;
@@ -359,39 +935,81 @@ function drawGuard(ctx, world, g) {
 function drawPlayer(ctx, world) {
   const p = world.player;
   const x = p.x + FIELD_X, y = p.y + FIELD_Y;
+  const f = p.facing, perp = f + Math.PI / 2;
   ctx.fillStyle = 'rgba(0,0,0,0.55)';
-  ctx.beginPath(); ctx.ellipse(x, y + 14, 17, 7, 0, 0, 7); ctx.fill();
-  const r = p.sneaking ? 16.5 : 19;
+  ctx.beginPath(); ctx.ellipse(x, y + 16, 19, 7.5, 0, 0, 7); ctx.fill();
+  const r = p.sneaking ? 18 : 21;
   // white glow halo: the thief must be findable in under three seconds
-  const halo = ctx.createRadialGradient(x, y, r - 4, x, y, r + 13);
+  const halo = ctx.createRadialGradient(x, y, r - 4, x, y, r + 14);
   halo.addColorStop(0, 'rgba(255,255,255,0.55)');
   halo.addColorStop(0.55, 'rgba(167,243,234,0.28)');
   halo.addColorStop(1, 'rgba(167,243,234,0)');
   ctx.fillStyle = halo;
-  ctx.beginPath(); ctx.arc(x, y, r + 13, 0, 7); ctx.fill();
-  // cloak trailing behind the hood, so the thief reads as a cloaked
-  // figure from above rather than a plain disc
-  const back = p.facing + Math.PI;
-  ctx.fillStyle = '#0b3b36';
+  ctx.beginPath(); ctx.arc(x, y, r + 14, 0, 7); ctx.fill();
+  // walking feet under the cloak hem
+  const stride = p.moving ? Math.sin(world.time * 9) * 5 : 0;
+  ctx.fillStyle = '#0c0d13';
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(x + Math.cos(perp) * 8 * s + Math.cos(f) * stride * s, y + Math.sin(perp) * 8 * s + Math.sin(f) * stride * s + 7, 4.6, 3, f, 0, 7);
+    ctx.fill();
+  }
+  // flowing cloak: a wide trailing shape with a wavy hem and a scarf tail,
+  // so the thief reads as a cloaked figure from above, not a disc
+  const back = f + Math.PI;
+  const wave = Math.sin(world.time * 5) * 2.5;
+  ctx.fillStyle = '#08302b';
   ctx.beginPath();
-  ctx.moveTo(x + Math.cos(p.facing + 2.2) * r, y + Math.sin(p.facing + 2.2) * r);
-  ctx.lineTo(x + Math.cos(back) * (r + 13), y + Math.sin(back) * (r + 13));
-  ctx.lineTo(x + Math.cos(p.facing - 2.2) * r, y + Math.sin(p.facing - 2.2) * r);
+  ctx.moveTo(x + Math.cos(f + 2.05) * r, y + Math.sin(f + 2.05) * r);
+  ctx.quadraticCurveTo(x + Math.cos(back + 0.55) * (r + 15), y + Math.sin(back + 0.55) * (r + 15) + wave, x + Math.cos(back) * (r + 11), y + Math.sin(back) * (r + 11));
+  ctx.quadraticCurveTo(x + Math.cos(back - 0.55) * (r + 15), y + Math.sin(back - 0.55) * (r + 15) - wave, x + Math.cos(f - 2.05) * r, y + Math.sin(f - 2.05) * r);
   ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(167,243,234,0.35)'; ctx.lineWidth = 1.8; ctx.stroke();
+  // scarf tail streaming behind the hood
+  ctx.strokeStyle = '#14b8a6'; ctx.lineWidth = 4.5; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x + Math.cos(back + 0.4) * 9, y + Math.sin(back + 0.4) * 9);
+  ctx.quadraticCurveTo(x + Math.cos(back + 0.5) * 20, y + Math.sin(back + 0.5) * 20 + wave, x + Math.cos(back + 0.75) * 27, y + Math.sin(back + 0.75) * 27);
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+  // body disc (the cloak's shoulders)
   ctx.fillStyle = '#0f766e';
   ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
   ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5;
   ctx.shadowColor = 'rgba(255,255,255,0.95)'; ctx.shadowBlur = 14;
   ctx.stroke();
   ctx.shadowBlur = 0;
-  ctx.fillStyle = '#134e4a';
-  ctx.beginPath(); ctx.arc(x + Math.cos(p.facing) * 3, y + Math.sin(p.facing) * 3, 8.5, 0, 7); ctx.fill();
-  ctx.fillStyle = '#f5d0a9';
-  ctx.beginPath(); ctx.arc(x + Math.cos(p.facing) * 6, y + Math.sin(p.facing) * 6, 5, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.beginPath(); ctx.arc(x, y, r - 4, f + 2.4, f + 3.9); ctx.stroke();
+  // satchel at the hip; stolen loot glints out of it
+  const bx = x + Math.cos(f + 2.5) * (r - 3), by = y + Math.sin(f + 2.5) * (r - 3);
+  ctx.fillStyle = '#6b4423'; ctx.fillRect(bx - 6, by - 5, 12, 10);
+  ctx.strokeStyle = '#3a2c18'; ctx.lineWidth = 1.5; ctx.strokeRect(bx - 6, by - 5, 12, 10);
+  ctx.fillStyle = '#8a5a2e'; ctx.fillRect(bx - 6, by - 5, 12, 4);
+  ctx.fillStyle = '#ffd65c'; ctx.fillRect(bx - 1.5, by - 2, 3, 3);
   if (world.contract.loot.some(l => l.taken)) {
-    ctx.fillStyle = '#ffd65c';
-    ctx.beginPath(); ctx.arc(x - Math.cos(p.facing) * 11, y - Math.sin(p.facing) * 11, 5.5, 0, 7); ctx.fill();
+    drawGem(ctx, bx, by - 8, 0.65, '#ffd65c');
   }
+  // pointed hood with a shadowed face: two glowing eyes under the brim
+  const hx = x + Math.cos(f) * 3.5, hy = y + Math.sin(f) * 3.5;
+  ctx.fillStyle = '#0b4f46';
+  ctx.beginPath();
+  ctx.moveTo(hx + Math.cos(back) * 14, hy + Math.sin(back) * 14);
+  ctx.lineTo(hx + Math.cos(f + 1.9) * 10, hy + Math.sin(f + 1.9) * 10);
+  ctx.lineTo(hx + Math.cos(f - 1.9) * 10, hy + Math.sin(f - 1.9) * 10);
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.arc(hx, hy, 10, 0, 7); ctx.fill();
+  ctx.fillStyle = '#f5d0a9';
+  ctx.beginPath(); ctx.arc(hx + Math.cos(f) * 3, hy + Math.sin(f) * 3, 6.5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#0b2e2a'; // mask band across the eyes
+  ctx.beginPath(); ctx.arc(hx + Math.cos(f) * 3, hy + Math.sin(f) * 3, 6.5, f - 0.85, f + 0.85); ctx.lineTo(hx, hy); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#a7f3ea';
+  for (const s of [-1, 1]) {
+    ctx.beginPath(); ctx.arc(hx + Math.cos(f) * 5 + Math.cos(perp) * 3 * s, hy + Math.sin(f) * 5 + Math.sin(perp) * 3 * s, 1.5, 0, 7); ctx.fill();
+  }
+  // gold cloak clasp
+  ctx.fillStyle = '#ffd65c';
+  ctx.beginPath(); ctx.arc(x + Math.cos(f) * 12, y + Math.sin(f) * 12, 2.6, 0, 7); ctx.fill();
   // YOU label on a dark pill, so it survives crossing a bright cone;
   // clamped inside the field so it never clips at a wall
   ctx.font = 'bold 22px system-ui, sans-serif'; ctx.textAlign = 'center';
@@ -457,14 +1075,6 @@ function drawExitLabel(ctx, world) {
   const { contract, alarm } = world;
   const ex = px(contract.exit), ey = py(contract.exit);
   const locked = alarm.lockdown > 0;
-  ctx.fillStyle = locked ? '#5c1f28' : '#173d2a';
-  ctx.fillRect(ex - 24, ey - 24, 48, 48);
-  ctx.strokeStyle = locked ? '#ff5c6e' : '#3ddc84'; ctx.lineWidth = 3;
-  ctx.strokeRect(ex - 24, ey - 24, 48, 48);
-  ctx.fillStyle = locked ? '#ff8b96' : '#8affc1';
-  ctx.beginPath();
-  ctx.moveTo(ex, ey - 12); ctx.lineTo(ex + 9, ey); ctx.lineTo(ex, ey + 12); ctx.lineTo(ex - 9, ey);
-  ctx.closePath(); ctx.fill();
   const line1 = locked ? 'EXIT · SEALED' : 'EXIT';
   const line2 = locked ? `opens 0:${String(Math.ceil(alarm.lockdown)).padStart(2, '0')}` : 'reach unseen';
   ctx.textAlign = 'center';
