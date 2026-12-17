@@ -1,7 +1,8 @@
-// CONE_ALPHA = 0.34 — museum rendering: near-black marble, bright outlined cover, additive clipped cones that run yellow to red with the meter, actors drawn 1.4x so they read at 768px
+// CONE_ALPHA = 0.34 — museum rendering: walled rooms with lit doorways, near-black marble, bright outlined cover, additive clipped cones that run yellow to red with the meter, actors drawn 1.4x so they read at 768px
 import { TILE, COLS, ROWS, T_WALL, T_TALL, T_LOW, T_SHADOW, T_CARPET } from '../world/districts.js';
 import { conePolygon, CONE_RANGE } from '../vision/occlusion.js';
 import { ghostETA } from '../ai/patrol.js';
+import { bfsPath } from '../world/generator.js';
 
 export const VIEW_W = 1280, VIEW_H = 800;
 export const FIELD_X = 0, FIELD_Y = 64;
@@ -47,6 +48,70 @@ function drawFloor(ctx, world) {
     }
   }
   ctx.globalCompositeOperation = 'source-over';
+}
+
+// Interior walls read as architecture, not flat blocks: a lit top face,
+// an accent trim line on every edge that faces a room, sconce light pools
+// spilling onto the floor, and doorways framed by posts + a glowing
+// threshold so the way between rooms is visible at a glance.
+function drawWalls(ctx, world) {
+  const { grid, contract } = world;
+  const d = contract.district;
+  const at = (x, y) => (x < 0 || y < 0 || x >= COLS || y >= ROWS) ? T_WALL : grid[y * COLS + x];
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    if (at(x, y) !== T_WALL) continue;
+    const X = FIELD_X + x * TILE, Y = FIELD_Y + y * TILE;
+    // solid body: wall colour lifted toward the cover tone so a wall run
+    // reads as one mass, with a lit top face only where the wall meets a
+    // room below it (per-tile bands would stripe the run into a ladder)
+    ctx.fillStyle = d.wall; ctx.fillRect(X, Y, TILE, TILE);
+    ctx.globalAlpha = 0.45; ctx.fillStyle = d.cover; ctx.fillRect(X, Y, TILE, TILE); ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fillRect(X + 4, Y + 4, TILE - 8, TILE - 8);
+    if (at(x, y + 1) !== T_WALL) { ctx.fillStyle = 'rgba(255,255,255,0.20)'; ctx.fillRect(X, Y, TILE, 4); }
+    if (at(x, y - 1) !== T_WALL) { ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(X, Y + TILE - 4, TILE, 4); }
+    ctx.strokeStyle = d.accent; ctx.lineWidth = 2; ctx.globalAlpha = 0.55;
+    ctx.beginPath();
+    if (at(x, y - 1) !== T_WALL) { ctx.moveTo(X, Y + 1); ctx.lineTo(X + TILE, Y + 1); }
+    if (at(x, y + 1) !== T_WALL) { ctx.moveTo(X, Y + TILE - 1); ctx.lineTo(X + TILE, Y + TILE - 1); }
+    if (at(x - 1, y) !== T_WALL) { ctx.moveTo(X + 1, Y); ctx.lineTo(X + 1, Y + TILE); }
+    if (at(x + 1, y) !== T_WALL) { ctx.moveTo(X + TILE - 1, Y); ctx.lineTo(X + TILE - 1, Y + TILE); }
+    ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  // sconces: a warm pool on the floor beside every few wall tiles
+  ctx.globalCompositeOperation = 'lighter';
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    if (at(x, y) !== T_WALL || (x * 3 + y * 7) % 9 !== 0) continue;
+    const side = [[0, 1], [0, -1], [1, 0], [-1, 0]].find(([dx, dy]) => at(x + dx, y + dy) !== T_WALL);
+    if (!side) continue;
+    const gx = FIELD_X + (x + side[0]) * TILE + 16, gy = FIELD_Y + (y + side[1]) * TILE + 16;
+    const g = ctx.createRadialGradient(gx, gy, 3, gx, gy, 74);
+    g.addColorStop(0, 'rgba(255,214,140,0.22)'); g.addColorStop(1, 'rgba(255,214,140,0)');
+    ctx.fillStyle = g; ctx.fillRect(gx - 74, gy - 74, 148, 148);
+    ctx.fillStyle = 'rgba(255,232,180,0.95)';
+    ctx.beginPath(); ctx.arc(FIELD_X + x * TILE + 16, FIELD_Y + y * TILE + 16, 3.5, 0, 7); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  // doorways: threshold strip + posts at the wall ends + a light pool
+  for (const door of contract.doors ?? []) {
+    const X = FIELD_X + door.x * TILE, Y = FIELD_Y + door.y * TILE;
+    const vertical = at(door.x, door.y - 1) === T_WALL || at(door.x, door.y + 1) === T_WALL;
+    ctx.fillStyle = 'rgba(255,214,140,0.20)';
+    ctx.fillRect(X, Y, TILE, TILE);
+    ctx.fillStyle = d.accent;
+    if (vertical) { ctx.fillRect(X + 13, Y, 6, TILE); } else { ctx.fillRect(X, Y + 13, TILE, 6); }
+    ctx.fillStyle = '#0c0d13';
+    const posts = vertical ? [[door.x, door.y - 1], [door.x, door.y + 1]] : [[door.x - 1, door.y], [door.x + 1, door.y]];
+    for (const [qx, qy] of posts) {
+      const PX = FIELD_X + qx * TILE, PY = FIELD_Y + qy * TILE;
+      ctx.fillRect(PX + 9, PY + 9, 14, 14);
+      ctx.strokeStyle = d.accent; ctx.lineWidth = 2; ctx.strokeRect(PX + 9, PY + 9, 14, 14);
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(X + 16, Y + 16, 3, X + 16, Y + 16, 58);
+    g.addColorStop(0, 'rgba(255,224,160,0.20)'); g.addColorStop(1, 'rgba(255,224,160,0)');
+    ctx.fillStyle = g; ctx.fillRect(X - 42, Y - 42, 116, 116);
+    ctx.globalCompositeOperation = 'source-over';
+  }
 }
 
 function drawPaintings(ctx, world) {
@@ -161,11 +226,19 @@ function drawExitAndLoot(ctx, world) {
 function drawRoutesAndGhosts(ctx, world) {
   for (const g of world.guards) {
     if (g.reinforcement) continue;
+    // the dotted route follows the BFS path the guard actually walks,
+    // through the doorways — a straight line through a wall would lie
+    const routePts = [];
+    for (let i = 0; i < g.waypoints.length; i++) {
+      const a = g.waypoints[i], b = g.waypoints[(i + 1) % g.waypoints.length];
+      const leg = bfsPath(world.grid, a.x, a.y, b.x, b.y);
+      if (leg) for (const t of leg) routePts.push(t);
+    }
     ctx.strokeStyle = 'rgba(170,200,255,0.55)'; ctx.lineWidth = 2.5;
     ctx.setLineDash([2, 7]);
     ctx.beginPath();
-    g.waypoints.forEach((w, i) => {
-      const X = px(w), Y = py(w);
+    routePts.forEach((t, i) => {
+      const X = px(t), Y = py(t);
       if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y);
     });
     ctx.closePath(); ctx.stroke();
@@ -230,11 +303,27 @@ function drawGuard(ctx, world, g) {
   const x = g.x + FIELD_X, y = g.y + FIELD_Y;
   ctx.fillStyle = 'rgba(0,0,0,0.5)';
   ctx.beginPath(); ctx.ellipse(x, y + 14, 17, 7, 0, 0, 7); ctx.fill();
-  // body: navy uniform, cap, facing tick — drawn 1.4x so the actor reads
-  // as a character at 768px, not a dot (collision stays on the tile grid)
+  // body: navy uniform with shoulders, cap, and a lit lantern in hand —
+  // drawn 1.4x so the actor reads as a character at 768px, not a dot
+  // (collision stays on the tile grid)
+  const perp = g.facing + Math.PI / 2;
+  ctx.fillStyle = g.reinforcement ? '#4a1d27' : '#1d2a4a';
+  for (const s of [-1, 1]) {
+    ctx.beginPath(); ctx.arc(x + Math.cos(perp) * 15 * s, y + Math.sin(perp) * 15 * s, 8, 0, 7); ctx.fill();
+  }
   ctx.fillStyle = g.reinforcement ? '#5c2430' : '#26355e';
   ctx.beginPath(); ctx.arc(x, y, 20, 0, 7); ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 3; ctx.stroke();
+  // lantern: warm glow at the guard's leading hand
+  const lx = x + Math.cos(g.facing - 0.7) * 22, ly = y + Math.sin(g.facing - 0.7) * 22;
+  ctx.globalCompositeOperation = 'lighter';
+  const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, 30);
+  lg.addColorStop(0, 'rgba(255,224,160,0.55)'); lg.addColorStop(1, 'rgba(255,224,160,0)');
+  ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(lx, ly, 30, 0, 7); ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#ffe9a8';
+  ctx.beginPath(); ctx.arc(lx, ly, 4.5, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(20,16,6,0.9)'; ctx.lineWidth = 1.5; ctx.stroke();
   ctx.fillStyle = '#e8c39a';
   ctx.beginPath(); ctx.arc(x + Math.cos(g.facing) * 4.5, y + Math.sin(g.facing) * 4.5, 9, 0, 7); ctx.fill();
   ctx.fillStyle = g.reinforcement ? '#8c3547' : '#3d5a99';
@@ -280,6 +369,15 @@ function drawPlayer(ctx, world) {
   halo.addColorStop(1, 'rgba(167,243,234,0)');
   ctx.fillStyle = halo;
   ctx.beginPath(); ctx.arc(x, y, r + 13, 0, 7); ctx.fill();
+  // cloak trailing behind the hood, so the thief reads as a cloaked
+  // figure from above rather than a plain disc
+  const back = p.facing + Math.PI;
+  ctx.fillStyle = '#0b3b36';
+  ctx.beginPath();
+  ctx.moveTo(x + Math.cos(p.facing + 2.2) * r, y + Math.sin(p.facing + 2.2) * r);
+  ctx.lineTo(x + Math.cos(back) * (r + 13), y + Math.sin(back) * (r + 13));
+  ctx.lineTo(x + Math.cos(p.facing - 2.2) * r, y + Math.sin(p.facing - 2.2) * r);
+  ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#0f766e';
   ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
   ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5;
@@ -427,6 +525,7 @@ export function renderField(ctx, world) {
   ctx.fillStyle = '#07080d';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   drawFloor(ctx, world);
+  drawWalls(ctx, world);
   drawPaintings(ctx, world);
   drawRoutesAndGhosts(ctx, world);
   drawCones(ctx, world);

@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/best-stealth-game-20261216-1200/adeputra403/furtim/rank.svg)](https://make.fun/bounty/best-stealth-game-20261216-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-stealth-game-20261216-1200)
 [![reward](https://make.fun/badge/best-stealth-game-20261216-1200/adeputra403/furtim/reward.svg)](https://make.fun/bounty/best-stealth-game-20261216-1200?utm_source=github&utm_medium=readme&utm_campaign=best-stealth-game-20261216-1200)
 
-96 contracts = 8 districts × 12 seeds, all BFS-verified solvable. Screenshots 1–3 are three different districts.
+96 contracts = 8 districts × 12 seeds, all BFS-verified solvable. Each district is a different walled floor plan (three portrait rooms, a domed atrium ring, zigzag archive corridors…); patrol routes cross the doorways and every patrol leg is BFS-validated. Screenshots 1–3 are three different districts.
 
 A museum-after-dark stealth game for the browser. You are a thief working
 the museum after closing: slip past guards whose vision cones are clipped
@@ -14,7 +14,10 @@ unseen.
 - 96 contracts across 8 museum districts (Hall of Portraits, Sculpture Court,
   Relic Vault, Botanical Wing, Astronomy Dome, Jewel Gallery, Archive Stacks,
   Grand Rotunda), every contract BFS-validated solvable.
-- Guards patrol learnable routes (dotted paths, next-position ghosts with
+- Every district is split into walled rooms joined by lit doorways; walls
+  clip vision cones, so each room is its own stealth problem and the doors
+  are where routes cross. Guards patrol learnable routes through those
+  doors (dotted BFS paths, next-position ghosts with
   countdowns, "clear" window arcs). Detection meters fill inside a cone and
   drain behind cover, so a near miss can still be recovered — but it raises
   the alarm tier.

@@ -24,7 +24,7 @@ function thumbnail(n) {
   g.fillStyle = c.district.floor[1]; g.fillRect(0, 0, cv.width, cv.height);
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
     const t = c.grid[y * COLS + x];
-    if (t === T_WALL) g.fillStyle = c.district.wall;
+    if (t === T_WALL) g.fillStyle = c.district.cover; // walls bright in miniature: the room silhouette is the variety proof
     else if (t === T_TALL) g.fillStyle = c.district.coverTop;
     else if (t === T_LOW) g.fillStyle = c.district.cover;
     else continue;
@@ -99,7 +99,8 @@ export function renderHUD(ctx, world) {
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
   ctx.fillText(world.contract.district.name, X + 14, y); y += 24;
   ctx.fillStyle = DIM; ctx.font = `${SMALL}px system-ui, sans-serif`;
-  ctx.fillText('Steal all · EXIT', X + 14, y); y += 30;
+  ctx.fillText('Steal all · EXIT', X + 14, y); y += 24;
+  ctx.fillText(`${contract.rooms} rooms · ${contract.doors.length} doors`, X + 14, y); y += 30;
 
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
   ctx.fillText('GUARDS', X + 14, y); y += 10;

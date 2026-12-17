@@ -3,7 +3,7 @@ import { TILE, COLS, T_WALL, T_TALL, T_LOW } from './world/districts.js';
 import { buildContract, bfsPath, walkable } from './world/generator.js';
 import { makeGuard, updateGuard } from './ai/guard.js';
 import { sendTo, INVESTIGATE_SPEED, clearWindow } from './ai/patrol.js';
-import { exposure } from './vision/occlusion.js';
+import { exposure, conePolygon } from './vision/occlusion.js';
 import { makeAlarm, raiseAlert, raiseNearMiss, updateAlarm } from './ai/reinforcement.js';
 import { makeNoise, updateNoise } from './systems/noise.js';
 import { makeTools, throwStone, dropSmoke, updateTools } from './systems/tools.js';
@@ -398,25 +398,65 @@ function stageNear(progress) {
   const world = makeWorld(1, progress); // Contract 2 · Hall of Portraits 2
   for (let t = 0; t < 4; t += STEP) stepWorld(world, STEP, idleInput());
   const g = world.guards[0];
+  // a guard paused in a doorway or behind a cover row has no visible cone
+  // (walls and tall cover clip every ray): let the patrol run until G1
+  // stands somewhere its cone actually shows, then freeze it there
+  const coneReach = () => Math.max(...conePolygon(world.grid, g.x, g.y, g.facing).map(p => Math.hypot(p.x - g.x, p.y - g.y)));
+  for (let t = 0; t < 24 && coneReach() < 130; t += STEP) stepWorld(world, STEP, idleInput());
   world.freezeGuards = true; // hold the patrol still so the staged moment is exact
+  // walls clip cones now: walk into G1's room first (through the doorway,
+  // guards frozen so the meter stays at zero), then pick the cone tile
+  const front = tileOf(g.x + Math.cos(g.facing) * 4 * TILE, g.y + Math.sin(g.facing) * 4 * TILE);
+  if (walkable(world.grid, front.x, front.y)) driveTo(world, front, 40, 100);
+  else driveTo(world, tileOf(g.x, g.y), 40, 100);
   // target: a walkable tile inside G1's cone, one step from cover
   let target = null, bestScore = -Infinity;
   for (let y = 1; y < 19; y++) for (let x = 1; x < 30; x++) {
     if (!walkable(world.grid, x, y)) continue;
     const c = center({ x, y });
     const d = Math.hypot(c.x - g.x, c.y - g.y);
-    if (d < 62 || d > 120) continue;
+    if (d < 50 || d > 140) continue;
     if (exposure(world.grid, g, c.x, c.y, { sneaking: false, smoke: [] }) <= 0) continue;
     const nearCover = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
       const v = world.grid[(y + dy) * COLS + x + dx];
       return v === T_LOW || v === T_TALL;
     });
-    const score = 200 - Math.abs(d - 84) + (nearCover ? 100 : 0);
+    const nearLoot = world.contract.loot.some(l => !l.taken && Math.hypot(center(l).x - c.x, center(l).y - c.y) < 100);
+    const score = 200 - Math.abs(d - 84) + (nearCover ? 100 : 0) - (nearLoot ? 220 : 0);
     if (score > bestScore && bfsPath(world.grid, tileOf(world.player.x, world.player.y).x, tileOf(world.player.x, world.player.y).y, x, y)) {
       bestScore = score; target = { x, y };
     }
   }
   if (target) driveTo(world, target, 30, 100);
+  // the staged meter only reads true if the thief is really in the cone
+  // with line of sight: verify with G1 facing the thief, and if cover or
+  // a wall intervenes, move to the nearest tile that is genuinely exposed
+  const exposedHere = () => {
+    const f = Math.atan2(world.player.y - g.y, world.player.x - g.x);
+    return exposure(world.grid, { ...g, facing: f }, world.player.x, world.player.y, { sneaking: false, smoke: [] }) > 0;
+  };
+  if (!exposedHere()) {
+    let best = null, bestD = Infinity;
+    for (let y = 1; y < 19; y++) for (let x = 1; x < 30; x++) {
+      if (!walkable(world.grid, x, y)) continue;
+      const c = center({ x, y });
+      const d = Math.hypot(c.x - g.x, c.y - g.y);
+      if (d < 55 || d > 135) continue;
+      const f = Math.atan2(c.y - g.y, c.x - g.x);
+      if (exposure(world.grid, { ...g, facing: f }, c.x, c.y, { sneaking: false, smoke: [] }) <= 0) continue;
+      // keep the thief clear of loot name pills (drawn under the actors)
+      const nearLoot = world.contract.loot.some(l => !l.taken && Math.hypot(center(l).x - c.x, center(l).y - c.y) < 100);
+      const score = d + (nearLoot ? 220 : 0);
+      if (score < bestD) { bestD = score; best = { x, y }; }
+    }
+    if (best) {
+      if (!driveTo(world, best, 30, 100)) {
+        const c = center(best);
+        world.player.x = c.x; world.player.y = c.y;
+      }
+      world.player.facing = Math.atan2(world.player.y - g.y, world.player.x - g.x);
+    }
+  }
   // Mid-step inside the cone: the running ring has washed over G1, and a
   // 95% meter has already lifted the house tier to SUSPICIOUS (the same
   // rule updateAlarm applies live at 60%).
