@@ -11,6 +11,7 @@ export function makeResult(world) {
     time: world.time, par: world.contract.par,
     peak: Math.round(world.peakMeter),
     alerts: world.alarm.alerts, nearMisses: world.alarm.nearMisses,
+    camsLooped: world.camsLooped || 0, camCount: (world.cameras || []).length,
     loot: world.contract.loot.map(l => ({ name: l.name, taken: l.taken })),
     history: [...world.history], route: [...world.route],
   };
@@ -89,13 +90,14 @@ export function renderResult(ctx, world, result) {
   const rows = [
     [`time ${fmt(result.time)}`, `par ${fmt(result.par)}`],
     [`alerts ${result.alerts}`, `near misses ${result.nearMisses}`],
+    [`cameras looped ×${result.camsLooped}`, `${result.camCount} lenses swept the halls`],
     [`exhibits ${result.loot.filter(l => l.taken).length}/${result.loot.length}`, result.loot.filter(l => l.taken).map(l => l.name).join(' · ') || 'none lifted'],
   ];
   rows.forEach((r, i) => {
-    ctx.fillText(r[0], X + 60, Y + 500 + i * 34);
+    ctx.fillText(r[0], X + 60, Y + 488 + i * 30);
     ctx.fillStyle = '#9aa5c4';
-    ctx.font = i === 2 ? '20px system-ui, sans-serif' : '22px system-ui, sans-serif';
-    ctx.fillText(r[1].slice(0, 48), X + 300, Y + 500 + i * 34);
+    ctx.font = i === 3 ? '20px system-ui, sans-serif' : '22px system-ui, sans-serif';
+    ctx.fillText(r[1].slice(0, 48), X + 300, Y + 488 + i * 30);
     ctx.font = '22px system-ui, sans-serif';
     ctx.fillStyle = '#e8ecf8';
   });
