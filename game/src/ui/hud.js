@@ -91,23 +91,33 @@ export function renderHUD(ctx, world) {
   }
 
   // ---- right panel ----
+  // Explicit cursor layout (R3b, Claude verdict): ROW=24 baseline-to-
+  // baseline; a section header sits ROW+6=30 below the last baseline, so
+  // glyph gaps stay >=8px even in the worst case (4 base guards + BACKUP
+  // + 3 cameras = 8 roster rows). Camera rows live inside GUARDS — there
+  // is no separate CAMERA header left to collide with the roster.
   const X = PANEL_X;
   ctx.fillStyle = '#0b0d16'; ctx.fillRect(X, 64, VIEW_W - X, 640);
   ctx.strokeStyle = '#2a2f45';
   ctx.beginPath(); ctx.moveTo(X, 64); ctx.lineTo(X, 704); ctx.stroke();
-  let y = 96;
+  const ROW = 24, HEAD = ROW + 6;
+  const header = (text, hy) => {
+    ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
+    ctx.fillText(text, X + 14, hy);
+  };
+  // info block: fixed baselines 90 / 114 / 138 / 162
   ctx.fillStyle = INK; ctx.font = `bold ${NORM}px system-ui, sans-serif`;
-  ctx.fillText(`Contract ${world.contractIndex + 1}`, X + 14, y); y += 23;
+  ctx.fillText(`Contract ${world.contractIndex + 1}`, X + 14, 90);
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
-  ctx.fillText(world.contract.district.name, X + 14, y); y += 21;
+  ctx.fillText(world.contract.district.name, X + 14, 114);
   ctx.fillStyle = DIM; ctx.font = `${SMALL}px system-ui, sans-serif`;
-  ctx.fillText('Steal all · EXIT', X + 14, y); y += 21;
-  ctx.fillText(`${contract.rooms} rooms · ${contract.doors.length} doors`, X + 14, y); y += 20;
+  ctx.fillText('Steal all · EXIT', X + 14, 138);
+  ctx.fillText(`${contract.rooms} rooms · ${contract.doors.length} doors`, X + 14, 162);
 
-  ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
-  ctx.fillText('GUARDS', X + 14, y); y += 10;
+  header('GUARDS', 192);
+  let y = 192;
   for (const g of world.guards) {
-    y += 19;
+    y += ROW;
     ctx.fillStyle = INK; ctx.font = `bold ${NORM}px system-ui, sans-serif`;
     ctx.fillText(g.reinforcement ? 'BACKUP' : `G${g.id}`, X + 14, y);
     ctx.fillStyle = g.state === 'ALERT' || g.meter >= 85 ? '#ff5c5c' : g.state === 'SUSPICIOUS' ? '#ffc44d' : '#7dd87d';
@@ -122,29 +132,25 @@ export function renderHUD(ctx, world) {
     ctx.fillText(`${Math.round(g.meter)}%`, VIEW_W - 14, y);
     ctx.textAlign = 'left';
   }
-  y += 16;
-  ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
-  ctx.fillText(world.camLoop > 0 ? `CAMERA · LOOP 0:0${Math.ceil(world.camLoop)}` : `CAMERA · loop ×${world.tools.camLoops} (F)`, X + 14, y); y += 6;
   for (const c of world.cameras) {
-    y += 19;
+    y += ROW;
     ctx.fillStyle = '#8fd0ff'; ctx.font = `bold ${NORM}px system-ui, sans-serif`;
     ctx.fillText(`CAM ${c.id}`, X + 14, y);
     ctx.fillStyle = world.camLoop > 0 ? DIM : c.meter >= 85 ? '#ff5c5c' : c.meter >= 60 ? '#ffc44d' : '#8fd0ff';
     ctx.font = `${SMALL}px system-ui, sans-serif`;
-    ctx.fillText(world.camLoop > 0 ? 'looped' : c.meter >= 60 ? 'tracking' : 'sweeping', X + 96, y);
-    ctx.fillStyle = '#232842'; ctx.fillRect(X + 188, y - 13, 28, 11);
+    ctx.fillText(world.camLoop > 0 ? 'looped' : c.meter >= 60 ? 'tracking' : 'sweeping', X + 100, y);
+    ctx.fillStyle = '#232842'; ctx.fillRect(X + 198, y - 14, 22, 12);
     ctx.fillStyle = c.meter > 70 ? '#ff4d6e' : c.meter > 35 ? '#c084fc' : '#38bdf8';
-    ctx.fillRect(X + 188, y - 13, 28 * c.meter / 100, 11);
+    ctx.fillRect(X + 198, y - 14, 22 * c.meter / 100, 12);
     ctx.fillStyle = INK; ctx.font = `${SMALL}px system-ui, sans-serif`;
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(c.meter)}%`, VIEW_W - 14, y);
     ctx.textAlign = 'left';
   }
-  y += 16;
-  ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
-  ctx.fillText('EXHIBITS', X + 14, y); y += 6;
+
+  y += HEAD; header('EXHIBITS', y);
   for (const l of contract.loot) {
-    y += 20;
+    y += ROW;
     ctx.fillStyle = l.taken ? '#7dd87d' : GOLD;
     ctx.font = `bold ${NORM}px system-ui, sans-serif`;
     ctx.fillText(l.taken ? '✓' : '◆', X + 14, y);
@@ -152,38 +158,60 @@ export function renderHUD(ctx, world) {
     ctx.font = `${NORM}px system-ui, sans-serif`;
     ctx.fillText(l.name, X + 42, y);
   }
-  y += 16;
-  ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
-  ctx.fillText('DETECTION', X + 14, y); y += 24;
+
+  y += HEAD; header('DETECTION', y);
+  y += ROW;
   const now = Math.round(Math.max(0, ...world.guards.map(g => g.meter), ...world.cameras.map(c => c.meter)));
   ctx.fillStyle = INK; ctx.font = `bold ${NORM}px system-ui, sans-serif`;
-  ctx.fillText(`peak ${Math.round(world.peakMeter)}% → ${now}%`, X + 14, y);
-  // sparkline of the last minute
+  const peakText = `peak ${Math.round(world.peakMeter)}% → ${now}%`;
+  ctx.fillText(peakText, X + 14, y);
+  // sparkline of the last minute, inline right of the peak text: from
+  // the measured end of the text +10 to the panel margin, 16px tall
+  // centred on baseline-6, drawn only when at least 40px wide
   const hist = world.history.slice(-60);
-  if (hist.length > 1) {
+  const sparkX0 = X + 14 + ctx.measureText(peakText).width + 10;
+  const sparkX1 = VIEW_W - 14;
+  if (hist.length > 1 && sparkX1 - sparkX0 >= 40) {
     ctx.strokeStyle = '#3ddc84'; ctx.lineWidth = 2;
     ctx.beginPath();
     hist.forEach((v, i) => {
-      const hx = X + 14 + (i / 59) * 240, hy = y + 26 - (v / 100) * 22;
+      const hx = sparkX0 + (i / 59) * (sparkX1 - sparkX0);
+      const hy = (y - 6) + 8 - (v / 100) * 16;
       i === 0 ? ctx.moveTo(hx, hy) : ctx.lineTo(hx, hy);
     });
     ctx.stroke();
   }
-  y += 30;
-  ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
-  ctx.fillText('TOOLS', X + 14, y); y += 24;
-  ctx.fillStyle = INK; ctx.font = `${NORM}px system-ui, sans-serif`;
-  ctx.fillText(`● stones ×${world.tools.stones}  (Q / click)`, X + 14, y); y += 20;
-  ctx.fillText(`☁ smoke ×${world.tools.smoke}  (E)`, X + 14, y); y += 20;
-  ctx.fillStyle = player.sneaking ? '#a7f3ea' : DIM;
-  ctx.fillText(player.sneaking ? 'sneaking — faint ring' : 'walking — audible', X + 14, y); y += 20;
 
-  ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
-  ctx.fillText('LOG', X + 14, y); y += 8;
+  y += HEAD; header('TOOLS', y);
+  y += ROW;
+  ctx.fillStyle = INK; ctx.font = `${NORM}px system-ui, sans-serif`;
+  ctx.fillText(`● stones ×${world.tools.stones}  (Q / click)`, X + 14, y);
+  y += ROW;
+  ctx.fillText(`☁ smoke ×${world.tools.smoke}  (E)`, X + 14, y);
+  y += ROW;
+  if (world.camLoop > 0) {
+    ctx.fillStyle = '#ffb84d';
+    ctx.fillText(`◉ CAM LOOPED 0:0${Math.ceil(world.camLoop)}`, X + 14, y);
+  } else {
+    ctx.fillStyle = INK;
+    ctx.fillText(`◉ cam loop ×${world.tools.camLoops}  (F)`, X + 14, y);
+  }
+
+  y += HEAD;
+  header('LOG', y);
+  // sneak state shares the LOG baseline, right-aligned; the long form
+  // only when it measures <=200px, else the short word
   ctx.font = `${SMALL}px system-ui, sans-serif`;
-  // Wrap log entries to the panel width (measured, not char-counted) and keep
-  // the newest entries that fit the log block, so no line is ever cut
-  // by the panel edge.
+  let sneakText = player.sneaking ? 'sneaking — faint ring' : 'walking — audible';
+  if (ctx.measureText(sneakText).width > 200) sneakText = player.sneaking ? 'sneaking' : 'walking';
+  ctx.fillStyle = player.sneaking ? '#a7f3ea' : DIM;
+  ctx.textAlign = 'right';
+  ctx.fillText(sneakText, VIEW_W - 14, y);
+  ctx.textAlign = 'left';
+  const logHeaderY = y;
+  // Wrap log entries to the panel width (measured, not char-counted) and
+  // keep the newest entries that fit above the strip, so no line is
+  // ever cut by the panel edge.
   const logMaxW = VIEW_W - X - 28;
   const wrapLog = line => {
     const out = [];
@@ -204,25 +232,22 @@ export function renderHUD(ctx, world) {
     if (cur) out.push(cur);
     return out;
   };
-  // as many wrapped lines as fit above the footer divider (four with
-  // three guards on the roster, three with four)
-  const maxLogLines = Math.max(1, Math.floor((660 - y) / 24));
+  // log rows step ROW from the header while baseline+6 <= 702 (four in
+  // the hero state, one in the 8-row worst case), capped at four
+  let maxLogLines = 0;
+  for (let ly = logHeaderY + ROW; ly + 6 <= 702 && maxLogLines < 4; ly += ROW) maxLogLines++;
   const logLines = [];
   for (const line of world.log.slice(-4).reverse()) {
     const wrapped = wrapLog(line);
     if (logLines.length + wrapped.length > maxLogLines) break;
     logLines.unshift(...wrapped);
   }
+  ctx.font = `${SMALL}px system-ui, sans-serif`;
   for (const line of logLines) {
-    y += 24;
+    y += ROW;
     ctx.fillStyle = DIM;
     ctx.fillText(line, X + 14, y);
   }
-  ctx.strokeStyle = '#2a2f45'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(X + 14, 664); ctx.lineTo(VIEW_W - 14, 664); ctx.stroke();
-  ctx.fillStyle = DIM; ctx.font = `${SMALL}px system-ui, sans-serif`;
-  ctx.fillText('WASD · Shift sneak', X + 14, 686);
-  ctx.fillText('dark safe · cone seen', X + 14, 702);
 
   // ---- bottom strip: 24 contract thumbnails ----
   ctx.fillStyle = '#0b0d16'; ctx.fillRect(0, 704, VIEW_W, 96);
@@ -232,7 +257,7 @@ export function renderHUD(ctx, world) {
   ctx.fillText('96 CONTRACTS', 16, 728);
   ctx.fillStyle = DIM; ctx.font = '19px system-ui, sans-serif';
   ctx.fillText('8 districts · ✓ ghosted', 16, 750);
-  ctx.fillText('white frame = current', 16, 772);
+  ctx.fillText('WASD · Shift sneak', 16, 772);
   ctx.fillText('patrols repeat — walk the gap', 16, 794);
   const tw = 58, th = 38, gap = 5, x0 = 300;
   for (let i = 0; i < 24; i++) {
