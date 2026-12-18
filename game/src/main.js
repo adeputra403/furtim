@@ -305,6 +305,137 @@ function aimCameraAtDoor(world) {
   return cam;
 }
 
+// Spread the hero composition across the hall (R3c): the staged frame
+// must not pile every actor and label into the bottom-centre. G2 stands
+// at its patrol's easternmost waypoint, calm, facing along the patrol;
+// the easternmost camera is swept onto the offset that lights the most
+// eastern floor, so its blue cone works the east room; a BACKUP that
+// hunted into the east is restaged on a west tile near the last-known
+// marker (>=120px from the thief, >=95px from G1, facing the marker);
+// G1 is guaranteed west. The thief stays at the cone edge by zone
+// (9,10) where placeAtConeEdge put him. Staging only — no mechanics.
+function spreadHero(world) {
+  const p = world.player;
+  const g1 = world.guards.find(g => g.id === 1 && !g.reinforcement);
+  const g2 = world.guards.find(g => g.id === 2 && !g.reinforcement);
+  const backup = world.guards.find(g => g.reinforcement);
+  const parkAtWaypoint = (g, wp) => {
+    const c = center(wp);
+    g.x = c.x; g.y = c.y;
+    const idx = g.waypoints.indexOf(wp);
+    const next = center(g.waypoints[(idx + 1) % g.waypoints.length]);
+    g.facing = Math.atan2(next.y - c.y, next.x - c.x);
+    g.wpIndex = (idx + 1) % g.waypoints.length;
+    g.path = []; g.pathIndex = 0; g.pause = 0;
+  };
+  if (g2) {
+    // if G2 carried the staged 40% meter, hand it to G1 so the panel
+    // story (peak 82, one guard warm) survives the spread
+    if (g2.meter > 0 && g1) { g1.meter = 40; g1.peak = Math.max(g1.peak, 82); }
+    const eastWp = g2.waypoints.reduce((a, b) => (b.x > a.x ? b : a));
+    parkAtWaypoint(g2, eastWp);
+    g2.meter = 0; g2.peak = 0; g2.state = 'CALM';
+  }
+  if (g1) {
+    // G1 back on its patrol at the waypoint nearest the (9,10) zone —
+    // the chase otherwise leaves it stacked at the bottom edge — and
+    // the thief re-placed at that cone's edge beside the zone, facing
+    // the guard, so the west room reads as a spread triangle
+    // (G1 north-east, thief centre, BACKUP west) instead of a column
+    const zone = center({ x: 9, y: 10 });
+    const wp = g1.waypoints.reduce((a, b) =>
+      Math.hypot(center(b).x - zone.x, center(b).y - zone.y) < Math.hypot(center(a).x - zone.x, center(a).y - zone.y) ? b : a);
+    parkAtWaypoint(g1, wp);
+    let bestTile = null, bestScore = Infinity;
+    for (const side of [1, -1]) for (const dist of [5, 4.5, 5.5, 4, 6]) {
+      const a = g1.facing + side * 0.78;
+      const t = tileOf(g1.x + Math.cos(a) * dist * TILE, g1.y + Math.sin(a) * dist * TILE);
+      if (!walkable(world.grid, t.x, t.y) || t.x < 4 || t.x > 26 || t.y < 4 || t.y > 16) continue;
+      const c = center(t);
+      if (exposure(world.grid, g1, c.x, c.y, { sneaking: true, smoke: [] }) > 0) continue; // edge = just outside
+      const besideCover = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+        const v = world.grid[(t.y + dy) * COLS + t.x + dx];
+        return v === T_TALL || v === T_LOW;
+      });
+      const score = Math.abs(t.x - 9) + Math.abs(t.y - 10) - (besideCover ? 2 : 0);
+      if (score < bestScore) { bestScore = score; bestTile = t; }
+    }
+    if (bestTile) {
+      const c = center(bestTile);
+      p.x = c.x; p.y = c.y;
+      p.facing = Math.atan2(g1.y - c.y, g1.x - c.x);
+      p.caught = false;
+      stageNoise(world, 'sneak'); // rings travel with the thief
+    }
+  }
+  // restage the BACKUP on a west tile near the last-known marker,
+  // always: the chase can end with it stacked under G1 at the bottom
+  // edge (its label pushed off the field), which reads as a pile-up.
+  // Constraints: >=120px from the thief, >=95px from G1 (110 preferred
+  // so the two name labels clear), label-safe rows only (y<=16 keeps
+  // the BACKUP label inside the field), >=64px from every other guard.
+  if (backup && world.lastKnown) {
+    // separation tiers: prefer a tile well clear of both the thief and
+    // G1 so the west room reads spread (thief centre, BACKUP west,
+    // G1 south), relaxing toward the spec floors only if needed
+    const findTile = (g1Min, playerMin) => {
+      let btile = null, bestD = Infinity;
+      for (let y = 1; y <= 16; y++) for (let x = 1; x <= 14; x++) {
+        if (!walkable(world.grid, x, y)) continue;
+        const c = center({ x, y });
+        if (Math.hypot(c.x - p.x, c.y - p.y) < playerMin) continue;
+        if (g1 && Math.hypot(c.x - g1.x, c.y - g1.y) < g1Min) continue;
+        if (world.guards.some(g => g !== backup && Math.hypot(c.x - g.x, c.y - g.y) < 64)) continue;
+        const d = Math.hypot(c.x - world.lastKnown.x, c.y - world.lastKnown.y);
+        if (d < 40) continue; // keep the sprite off the marker ring itself
+        if (d < bestD) { bestD = d; btile = { x, y }; }
+      }
+      return btile;
+    };
+    const btile = findTile(160, 160) || findTile(130, 130) || findTile(110, 120) || findTile(95, 120);
+    if (btile) {
+      const c = center(btile);
+      backup.x = c.x; backup.y = c.y;
+      backup.facing = Math.atan2(world.lastKnown.y - c.y, world.lastKnown.x - c.x);
+      backup.path = []; backup.pathIndex = 0;
+    }
+  }
+  // Cameras: score every lens by the eastern floor its sweep genuinely
+  // lights (x>=20 first, then the east room x>=17, then the door
+  // column, then raw coverage). In this contract the easternmost mount
+  // (CAM 1, on the dividing wall) sweeps the west room and cannot face
+  // east; the south lens (CAM 2) is the one whose cone reaches the
+  // south door and wedges into the east room — the scoring finds it.
+  const doorSet = new Set(world.contract.doors.map(d => d.y * COLS + d.x));
+  let bestCamAim = null;
+  for (const cam of world.cameras) {
+    for (let off = -1.05; off <= 1.051; off += 0.05) {
+      const sim = { ...cam, facing: cam.baseFacing + off };
+      let lit20 = 0, lit17 = 0, lit16 = 0, litDoor = 0, covered = 0;
+      for (let y = 1; y < 19; y++) for (let x = 1; x < 30; x++) {
+        if (!walkable(world.grid, x, y)) continue;
+        const c = center({ x, y });
+        if (exposure(world.grid, sim, c.x, c.y, { range: 6.5 * TILE, half: 0.52, sneaking: false, smoke: [] }) <= 0) continue;
+        covered++;
+        if (x >= 20) lit20++;
+        if (x >= 17) lit17++;
+        if (x >= 16) lit16++;
+        if (doorSet.has(y * COLS + x)) litDoor++;
+      }
+      const score = lit20 * 100 + lit17 * 10 + lit16 * 8 + litDoor * 25 + covered;
+      if (!bestCamAim || score > bestCamAim.score) bestCamAim = { cam, off, score };
+    }
+  }
+  if (bestCamAim) {
+    const { cam, off } = bestCamAim;
+    cam.phase = Math.asin(Math.max(-1, Math.min(1, off / 1.05))) - world.time * cam.speed;
+    cam.facing = cam.baseFacing + off;
+    cam.meter = 40; cam.peak = Math.max(cam.peak, 40);
+    world.log = world.log.filter(l => !/sweeping the door/.test(l));
+    world.log.push(`CAM ${cam.id} sweeping east`);
+  }
+}
+
 // Park every other camera on a facing with real cone reach, so no staged
 // frame shows a lens staring into its own wall as a thin sliver.
 function settleCameras(world, except) {
@@ -388,6 +519,7 @@ function stageHero(progress) {
   const heroCam = aimCameraAtDoor(world);
   settleCameras(world, heroCam);
   if (heroCam) world.log.push(`CAM ${heroCam.id} sweeping the door`);
+  spreadHero(world);
   return world;
 }
 
@@ -426,6 +558,7 @@ function stageHeroCalm(progress) {
   const calmCam = aimCameraAtDoor(world);
   settleCameras(world, calmCam);
   if (calmCam) world.log.push(`CAM ${calmCam.id} sweeping the door`);
+  spreadHero(world);
   world.phase = 'play'; world.player.caught = false; world.result = null;
   return world;
 }
@@ -485,6 +618,30 @@ function nearestGuard(world) {
     Math.hypot(a.x - world.player.x, a.y - world.player.y) < Math.hypot(b.x - world.player.x, b.y - world.player.y) ? a : b);
 }
 
+// Pick the guard who "heard" a staged step: 150-320px from the thief,
+// preferring ~220px, restaging the guard onto one of its own patrol
+// waypoints when its current spot falls outside the band.
+function pickHeardGuard(world) {
+  const p = world.player;
+  let best = null;
+  for (const g of world.guards) {
+    const spots = [{ x: g.x, y: g.y, wp: null }, ...g.waypoints.map(w => ({ ...center(w), wp: w }))];
+    for (const s of spots) {
+      const d = Math.hypot(s.x - p.x, s.y - p.y);
+      if (d < 150 || d > 320) continue;
+      const score = Math.abs(d - 220);
+      if (!best || score < best.score) best = { g, s, score };
+    }
+  }
+  if (!best) return nearestGuard(world);
+  if (best.s.wp) {
+    best.g.x = best.s.x; best.g.y = best.s.y;
+    best.g.wpIndex = (best.g.waypoints.indexOf(best.s.wp) + 1) % best.g.waypoints.length;
+    best.g.path = []; best.g.pathIndex = 0;
+  }
+  return best.g;
+}
+
 function stageNear(progress) {
   const world = makeWorld(1, progress); // Contract 2 · Hall of Portraits 2
   for (let t = 0; t < 4; t += STEP) stepWorld(world, STEP, idleInput());
@@ -506,12 +663,14 @@ function stageNear(progress) {
       while (off < -Math.PI) off += 2 * Math.PI;
       if (Math.abs(off) > 1.05) continue;
       if (exposure(world.grid, { ...cam, facing: f }, c.x, c.y, { range: 6.5 * TILE, half: 0.52, sneaking: false, smoke: [] }) <= 0) continue;
+      // R3c: the target tile must stand >=175px from every unclaimed
+      // exhibit, so no loot name pill steps aside onto the YOU pill
+      if (world.contract.loot.some(l => !l.taken && Math.hypot(center(l).x - c.x, center(l).y - c.y) < 175)) continue;
       const nearCover = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
         const v = world.grid[(y + dy) * COLS + x + dx];
         return v === T_LOW || v === T_TALL;
       });
-      const nearLoot = world.contract.loot.some(l => !l.taken && Math.hypot(center(l).x - c.x, center(l).y - c.y) < 100);
-      const score = 200 - Math.abs(d - 110) + (nearCover ? 100 : 0) - (nearLoot ? 220 : 0);
+      const score = 200 - Math.abs(d - 110) + (nearCover ? 100 : 0);
       if (score > bestScore && bfsPath(world.grid, tileOf(world.player.x, world.player.y).x, tileOf(world.player.x, world.player.y).y, x, y)) {
         bestScore = score; target = { x, y };
       }
@@ -533,8 +692,12 @@ function stageNear(progress) {
     cam.meter = 95; cam.peak = 95; cam.state = 'TRACKING';
     for (const other of world.cameras) if (other !== cam) { other.meter = 0; other.state = 'SWEEPING'; }
     world.player.facing = Math.atan2(world.player.y - cam.y, world.player.x - cam.x);
-    // the nearest guard has heard the running step and is turning in
-    const g = nearestGuard(world);
+    // the guard who heard the running step stands 150-320px off (R3c,
+    // not the nearest): the "heard" pill rides the line's midpoint, so
+    // a mid-range hearer keeps pill and line clear of the YOU pill.
+    // Patrols are frozen, so a guard may be restaged onto whichever of
+    // its own waypoints lands in range.
+    const g = pickHeardGuard(world);
     g.meter = 40; g.state = 'SUSPICIOUS'; g.peak = 40;
     g.facing = Math.atan2(world.player.y - g.y, world.player.x - g.x);
     for (const other of world.guards) if (other !== g) { other.meter = 0; other.state = 'CALM'; }
@@ -555,7 +718,7 @@ function stageNear(progress) {
   world.alarm.tier = 1; world.peakMeter = 95; world.clearIn = 0.4;
   world.history = [6, 14, 28, 47, 66, 84, 95];
   world.log = ['Footsteps close by', 'Guard suspicious…', 'Meter at 95% — break the cone!'];
-  stageNoise(world, 'step', g);
+  stageNoise(world, 'step', pickHeardGuard(world));
   return world;
 }
 
