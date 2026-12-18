@@ -21,10 +21,16 @@ unseen.
   countdowns, "clear" window arcs). Detection meters fill inside a cone and
   drain behind cover, so a near miss can still be recovered — but it raises
   the alarm tier.
+- Wall-mounted CCTV cameras sweep the halls on fixed arcs, their blue cones
+  clipped by the same walls and doorways as the guards'. A lens meter fills
+  while you stand in its sweep — break the cone and it drains, let it fill
+  and the camera raises the same lockdown a guard would. One cam-loop tool
+  per contract freezes every lens for five seconds (F); the HUD tracks each
+  camera's meter beside the guards'.
 - A full spot triggers LOCKDOWN: the exit seals for 12 seconds and a
   reinforcement guard hunts your last known position.
 - Tools: thrown stones that pull guards off route, smoke that breaks line of
-  sight. Footsteps ring out from your feet — running loud and far, sneaking
+  sight, and the cam loop above. Footsteps ring out from your feet — running loud and far, sneaking
   small and faint — and a guard who hears one turns toward the sound. A
   meter past 60% raises the house alarm to SUSPICIOUS; the cone itself runs
   yellow to orange to red as the meter climbs.
@@ -32,7 +38,7 @@ unseen.
   peak against par.
 
 Controls: WASD / arrows move · Shift sneak · Q or click throw stone ·
-E smoke · R restart contract · Enter next contract.
+E smoke · F loop cameras · R restart contract · Enter next contract.
 
 Play: `node serve.ts` then open http://localhost:8080 (static files in
 `game/`, no network needed). Entry program: `node main.ts` with
