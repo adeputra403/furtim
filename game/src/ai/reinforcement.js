@@ -53,14 +53,15 @@ export function updateAlarm(world, dt) {
       world.log.push('Reinforcement guard inbound');
     }
   }
-  // A guard close to spotting you is a house-level event, not a private
-  // one: meter at or past 60% lifts the tier to SUSPICIOUS right away.
-  const maxMeter = Math.max(0, ...world.guards.map(g => g.meter));
+  // A guard — or a camera lens — close to spotting you is a house-level
+  // event, not a private one: meter at or past 60% lifts the tier to
+  // SUSPICIOUS right away.
+  const maxMeter = Math.max(0, ...world.guards.map(g => g.meter), ...(world.cameras || []).map(c => c.meter));
   if (a.lockdown === 0 && maxMeter >= SUSPICIOUS_TIER_AT && a.tier < 1) {
     a.tier = 1;
     world.log.push('Guard suspicious — alarm raised');
   }
-  const anyHot = world.guards.some(g => g.meter > 25 || g.state === 'ALERT');
+  const anyHot = world.guards.some(g => g.meter > 25 || g.state === 'ALERT') || (world.cameras || []).some(c => c.meter > 25);
   if (!anyHot && a.lockdown === 0) {
     a.quietFor += dt;
     if (a.quietFor > 8 && a.tier > 0) { a.tier--; a.quietFor = 0; world.log.push('Alarm easing: ' + TIER_NAMES[a.tier]); }
