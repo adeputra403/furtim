@@ -118,33 +118,58 @@ export function renderHUD(ctx, world) {
   let y = 192;
   for (const g of world.guards) {
     y += ROW;
+    // measured layout (R3c): the status glyph sits 8px past the measured
+    // end of the name (the old fixed X+96 touched the P of BACKUP), the
+    // bar starts at a fixed X+128 and runs to 8px before the measured
+    // percent, so text-bar and bar-percent gaps are >=8px by construction
     ctx.fillStyle = INK; ctx.font = `bold ${NORM}px system-ui, sans-serif`;
-    ctx.fillText(g.reinforcement ? 'BACKUP' : `G${g.id}`, X + 14, y);
+    const gName = g.reinforcement ? 'BACKUP' : `G${g.id}`;
+    ctx.fillText(gName, X + 14, y);
+    const gNameW = ctx.measureText(gName).width;
+    const gIcon = g.state === 'ALERT' || g.meter >= 85 ? '!' : g.state === 'SUSPICIOUS' ? '?' : '·';
+    const gIconX = X + 14 + gNameW + 8;
     ctx.fillStyle = g.state === 'ALERT' || g.meter >= 85 ? '#ff5c5c' : g.state === 'SUSPICIOUS' ? '#ffc44d' : '#7dd87d';
-    ctx.fillText(g.state === 'ALERT' || g.meter >= 85 ? '!' : g.state === 'SUSPICIOUS' ? '?' : '·', X + 96, y);
-    // bar kept short of the percent column, percent right-aligned to the
-    // panel margin: "100%" can never run off the edge
-    ctx.fillStyle = '#232842'; ctx.fillRect(X + 122, y - 14, 76, 12);
+    ctx.fillText(gIcon, gIconX, y);
+    const gIconW = ctx.measureText(gIcon).width;
+    ctx.font = `${SMALL}px system-ui, sans-serif`;
+    const gPct = `${Math.round(g.meter)}%`;
+    const gPctW = ctx.measureText(gPct).width;
+    // bar starts at X+128, or 8px past the icon when a long name
+    // (BACKUP + "?") would otherwise leave less than an 8px gap
+    const gBarX = Math.max(X + 128, gIconX + gIconW + 8), gBarW = (VIEW_W - 14 - gPctW - 8) - gBarX;
+    ctx.fillStyle = '#232842'; ctx.fillRect(gBarX, y - 14, gBarW, 12);
     ctx.fillStyle = g.meter > 70 ? '#ff4d4d' : g.meter > 35 ? '#ffb84d' : '#7dd87d';
-    ctx.fillRect(X + 122, y - 14, 76 * g.meter / 100, 12);
-    ctx.fillStyle = INK; ctx.font = `${SMALL}px system-ui, sans-serif`;
+    ctx.fillRect(gBarX, y - 14, gBarW * g.meter / 100, 12);
+    ctx.fillStyle = INK;
     ctx.textAlign = 'right';
-    ctx.fillText(`${Math.round(g.meter)}%`, VIEW_W - 14, y);
+    ctx.fillText(gPct, VIEW_W - 14, y);
     ctx.textAlign = 'left';
   }
   for (const c of world.cameras) {
     y += ROW;
+    // measured layout (R3c): status text 8px past the measured end of
+    // "CAM n", bar 8px past the measured end of the status, running to
+    // 8px before the percent — "sweeping" can no longer touch the bar
+    // and "tracking" can no longer crowd the percent
     ctx.fillStyle = '#8fd0ff'; ctx.font = `bold ${NORM}px system-ui, sans-serif`;
-    ctx.fillText(`CAM ${c.id}`, X + 14, y);
+    const cName = `CAM ${c.id}`;
+    ctx.fillText(cName, X + 14, y);
+    const cNameW = ctx.measureText(cName).width;
     ctx.fillStyle = world.camLoop > 0 ? DIM : c.meter >= 85 ? '#ff5c5c' : c.meter >= 60 ? '#ffc44d' : '#8fd0ff';
     ctx.font = `${SMALL}px system-ui, sans-serif`;
-    ctx.fillText(world.camLoop > 0 ? 'looped' : c.meter >= 60 ? 'tracking' : 'sweeping', X + 100, y);
-    ctx.fillStyle = '#232842'; ctx.fillRect(X + 198, y - 14, 22, 12);
+    const cStatus = world.camLoop > 0 ? 'looped' : c.meter >= 60 ? 'tracking' : 'sweeping';
+    const cStatusX = X + 14 + cNameW + 8;
+    ctx.fillText(cStatus, cStatusX, y);
+    const cStatusW = ctx.measureText(cStatus).width;
+    const cPct = `${Math.round(c.meter)}%`;
+    const cPctW = ctx.measureText(cPct).width;
+    const cBarX = cStatusX + cStatusW + 8, cBarW = (VIEW_W - 14 - cPctW - 8) - cBarX;
+    ctx.fillStyle = '#232842'; ctx.fillRect(cBarX, y - 14, cBarW, 12);
     ctx.fillStyle = c.meter > 70 ? '#ff4d6e' : c.meter > 35 ? '#c084fc' : '#38bdf8';
-    ctx.fillRect(X + 198, y - 14, 22 * c.meter / 100, 12);
-    ctx.fillStyle = INK; ctx.font = `${SMALL}px system-ui, sans-serif`;
+    ctx.fillRect(cBarX, y - 14, cBarW * c.meter / 100, 12);
+    ctx.fillStyle = INK;
     ctx.textAlign = 'right';
-    ctx.fillText(`${Math.round(c.meter)}%`, VIEW_W - 14, y);
+    ctx.fillText(cPct, VIEW_W - 14, y);
     ctx.textAlign = 'left';
   }
 
@@ -196,18 +221,16 @@ export function renderHUD(ctx, world) {
     ctx.fillStyle = INK;
     ctx.fillText(`◉ cam loop ×${world.tools.camLoops}  (F)`, X + 14, y);
   }
+  // sneak state is the fourth TOOLS row (R3c): it no longer shares the
+  // LOG baseline, so the header stands alone and the log budget below
+  // (derived from logHeaderY) absorbs the extra row — hero log 4→3
+  // lines, 8-row worst case 1→0
+  y += ROW;
+  ctx.fillStyle = player.sneaking ? '#a7f3ea' : DIM;
+  ctx.fillText(player.sneaking ? '◐ sneaking — faint ring' : '◐ walking — audible', X + 14, y);
 
   y += HEAD;
   header('LOG', y);
-  // sneak state shares the LOG baseline, right-aligned; the long form
-  // only when it measures <=200px, else the short word
-  ctx.font = `${SMALL}px system-ui, sans-serif`;
-  let sneakText = player.sneaking ? 'sneaking — faint ring' : 'walking — audible';
-  if (ctx.measureText(sneakText).width > 200) sneakText = player.sneaking ? 'sneaking' : 'walking';
-  ctx.fillStyle = player.sneaking ? '#a7f3ea' : DIM;
-  ctx.textAlign = 'right';
-  ctx.fillText(sneakText, VIEW_W - 14, y);
-  ctx.textAlign = 'left';
   const logHeaderY = y;
   // Wrap log entries to the panel width (measured, not char-counted) and
   // keep the newest entries that fit above the strip, so no line is
@@ -232,8 +255,9 @@ export function renderHUD(ctx, world) {
     if (cur) out.push(cur);
     return out;
   };
-  // log rows step ROW from the header while baseline+6 <= 702 (four in
-  // the hero state, one in the 8-row worst case), capped at four
+  // log rows step ROW from the header while baseline+6 <= 702 (three in
+  // the hero state since R3c moved sneak into TOOLS, none in the 8-row
+  // worst case), capped at four
   let maxLogLines = 0;
   for (let ly = logHeaderY + ROW; ly + 6 <= 702 && maxLogLines < 4; ly += ROW) maxLogLines++;
   const logLines = [];
