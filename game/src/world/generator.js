@@ -1,5 +1,6 @@
 // CONTRACT_COUNT = 96 — builds one contract layout per (district, seed): walled rooms with doors, cover, loot, door-crossing patrols, BFS solvability proof
-import { COLS, ROWS, DISTRICTS, T_FLOOR, T_WALL, T_TALL, T_LOW, T_SHADOW, T_CARPET } from './districts.js';
+import { TILE, COLS, ROWS, DISTRICTS, T_FLOOR, T_WALL, T_TALL, T_LOW, T_SHADOW, T_CARPET } from './districts.js';
+import { exposure } from '../vision/occlusion.js';
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -225,6 +226,138 @@ const LOOPS_BY_STYLE = {
   ],
 };
 
+// CCTV mounts: 2-3 cameras per contract, bolted to wall tiles so the
+// grid (and its BFS proof) never changes. A mount only counts if its
+// sweeping cone genuinely covers floor the thief walks — coverage is
+// measured with the same raycast the game uses. The first mount is a
+// door watcher: its cone must cross a doorway into the next room
+// (rooms mapped with doors shut), so the lens guards a threshold.
+// Deterministic per (district, seed).
+function placeCameras(grid, doors, loot, exit, seed, rng) {
+  const center = t => ({ x: t.x * TILE + TILE / 2, y: t.y * TILE + TILE / 2 });
+  const range = 6.5 * TILE, half = 0.52;
+  const doorSet = new Set(doors.map(d => key(d.x, d.y)));
+  const hotSet = new Set([...loot, exit].map(t => key(t.x, t.y)));
+  // A covered tile counts as doorway-crossing when the sight line to it
+  // passes through a door tile beyond the mount's own doorstep: the
+  // cone visibly spills through the threshold into the next room.
+  const crossesDoor = (ox, oy, px, py) => {
+    const dist = Math.hypot(px - ox, py - oy);
+    const steps = Math.max(2, Math.ceil(dist / 7));
+    for (let i = 1; i < steps; i++) {
+      if (dist * i / steps <= TILE) continue;
+      const tx = Math.floor((ox + (px - ox) * i / steps) / TILE);
+      const ty = Math.floor((oy + (py - oy) * i / steps) / TILE);
+      if (doorSet.has(key(tx, ty))) return true;
+    }
+    return false;
+  };
+  const coverage = (ox, oy, facing) => {
+    let score = 0, crossCov = 0, doorHit = 0;
+    for (const off of [-1.05, -0.5, 0, 0.5, 1.05]) {
+      const viewer = { x: ox, y: oy, facing: facing + off };
+      const cx = Math.floor(ox / TILE), cy = Math.floor(oy / TILE);
+      for (let y = Math.max(1, cy - 7); y < Math.min(ROWS - 1, cy + 8); y++)
+        for (let x = Math.max(1, cx - 7); x < Math.min(COLS - 1, cx + 8); x++) {
+          if (!walkable(grid, x, y)) continue;
+          const p = center({ x, y });
+          if (exposure(grid, viewer, p.x, p.y, { range, half, sneaking: false, smoke: [] }) <= 0) continue;
+          score += doorSet.has(key(x, y)) ? 3 : hotSet.has(key(x, y)) ? 2 : 1;
+          if (doorSet.has(key(x, y))) doorHit++;
+          else if (crossesDoor(ox, oy, p.x, p.y)) crossCov++;
+        }
+    }
+    return { score: score + crossCov * 25 + (doorHit > 0 ? 60 : 0), crossCov, doorHit };
+  };
+  const candidates = [];
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    if (grid[key(x, y)] !== T_WALL) continue;
+    const open = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => walkable(grid, x + dx, y + dy));
+    if (!open.length) continue;
+    const c = center({ x, y });
+    const facings = new Set(open.map(([dx, dy]) => Math.atan2(dy, dx)));
+    for (const it of [...doors, ...loot, exit]) {
+      const ic = center(it);
+      if (Math.hypot(ic.x - c.x, ic.y - c.y) <= range + TILE) facings.add(Math.atan2(ic.y - c.y, ic.x - c.x));
+    }
+    // through-door facings: aim past a doorway into the far room
+    for (const door of doors) {
+      const dc = center(door);
+      if (Math.hypot(dc.x - c.x, dc.y - c.y) > range + TILE) continue;
+      for (const [ox2, oy2] of [[3, 0], [-3, 0], [0, 3], [0, -3]])
+        facings.add(Math.atan2(dc.y + oy2 * TILE - c.y, dc.x + ox2 * TILE - c.x));
+    }
+    let best = null;
+    for (const facing of facings) {
+      // origin: step off the wall into a room (never the doorway itself,
+      // or the cone starts inside the threshold it should guard), on
+      // the side nearest the facing, so the raycast starts on floor
+      const dirs = [...open].sort((a, b) =>
+        (doorSet.has(key(x + a[0], y + a[1])) ? 1 : 0) - (doorSet.has(key(x + b[0], y + b[1])) ? 1 : 0) ||
+        Math.abs(Math.atan2(a[1], a[0]) - facing) - Math.abs(Math.atan2(b[1], b[0]) - facing));
+      let ox = null, oy = null;
+      for (const [dx, dy] of dirs) {
+        const tx2 = c.x + dx * TILE * 0.62 + Math.cos(facing) * 8;
+        const ty2 = c.y + dy * TILE * 0.62 + Math.sin(facing) * 8;
+        if (walkable(grid, Math.floor(tx2 / TILE), Math.floor(ty2 / TILE))) { ox = tx2; oy = ty2; break; }
+      }
+      if (ox === null) continue;
+      const cov = coverage(ox, oy, facing);
+      if (!best || cov.score > best.score) best = { facing, score: cov.score, crossCov: cov.crossCov, doorHit: cov.doorHit, ox, oy };
+    }
+    if (!best || best.score < 30) continue; // a lens that watches nothing is not a camera
+    const interior = x > 0 && y > 0 && x < COLS - 1 && y < ROWS - 1;
+    candidates.push({
+      tx: x, ty: y, x: best.ox, y: best.oy, baseFacing: best.facing,
+      crossCov: best.crossCov, doorHit: best.doorHit,
+      score: best.score + (interior ? 6 : 0) + rng() * 4,
+    });
+  }
+  candidates.sort((a, b) => b.score - a.score);
+  const count = 2 + (seed % 2);
+  const picked = [];
+  // first mount: the best door watcher, so every contract has a lens
+  // sweeping a threshold the thief must cross
+  const doorWatcher = candidates.find(cand => cand.crossCov > 0);
+  if (doorWatcher) picked.push(doorWatcher);
+  for (const cand of candidates) {
+    if (picked.length >= count) break;
+    if (picked.includes(cand)) continue;
+    if (picked.every(p => Math.abs(p.tx - cand.tx) + Math.abs(p.ty - cand.ty) >= 9)) picked.push(cand);
+  }
+  for (const cand of candidates) {
+    if (picked.length >= 2) break;
+    if (!picked.includes(cand)) picked.push(cand);
+  }
+  // re-centre each sweep on its strongest facing, so the cone is never
+  // parked against a wall at the middle of its arc
+  const singleCov = (ox, oy, facing) => {
+    let score = 0;
+    const viewer = { x: ox, y: oy, facing };
+    const cx = Math.floor(ox / TILE), cy = Math.floor(oy / TILE);
+    for (let y = Math.max(1, cy - 7); y < Math.min(ROWS - 1, cy + 8); y++)
+      for (let x = Math.max(1, cx - 7); x < Math.min(COLS - 1, cx + 8); x++) {
+        if (!walkable(grid, x, y)) continue;
+        const p = center({ x, y });
+        if (exposure(grid, viewer, p.x, p.y, { range, half, sneaking: false, smoke: [] }) <= 0) continue;
+        score += doorSet.has(key(x, y)) ? 3 : hotSet.has(key(x, y)) ? 2 : 1;
+        if (!doorSet.has(key(x, y)) && crossesDoor(ox, oy, p.x, p.y)) score += 25;
+      }
+    return score;
+  };
+  return picked.map(c => {
+    let bestOff = 0, bestScore = -1;
+    for (const off of [-0.7, -0.35, 0, 0.35, 0.7]) {
+      const s = singleCov(c.x, c.y, c.baseFacing + off);
+      if (s > bestScore) { bestScore = s; bestOff = off; }
+    }
+    return {
+      tx: c.tx, ty: c.ty, x: c.x, y: c.y, baseFacing: c.baseFacing + bestOff,
+      phase: rng() * Math.PI * 2, speed: 0.55 + rng() * 0.25,
+    };
+  });
+}
+
 export function buildContract(districtIdx, seed) {
   const district = DISTRICTS[districtIdx];
   for (let attempt = 0; attempt < 24; attempt++) {
@@ -284,8 +417,9 @@ export function buildContract(districtIdx, seed) {
       patrols.push(ok);
     }
     if (loopBroken || patrols.length < 2) continue;
+    const cameras = placeCameras(grid, doors, loot, exit, seed, rng);
     const par = 75 + seed * 4 + guardCount * 9;
-    return { districtIdx, seed, district, grid, start, exit, loot, patrols, doors, rooms: ROOMS_BY_STYLE[district.style], par, solvable: true };
+    return { districtIdx, seed, district, grid, start, exit, loot, patrols, doors, cameras, rooms: ROOMS_BY_STYLE[district.style], par, solvable: true };
   }
   return null;
 }
