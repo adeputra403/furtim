@@ -22,11 +22,15 @@ function castRay(grid, x, y, angle, maxDist) {
 }
 
 // The visible cone as a polygon of ray endpoints (for drawing + shadow wedges).
-export function conePolygon(grid, x, y, facing) {
+// opts.range / opts.half let the CCTV cameras reuse the same raycast with
+// their own wider, shorter cone.
+export function conePolygon(grid, x, y, facing, opts = {}) {
+  const range = opts.range ?? CONE_RANGE;
+  const half = opts.half ?? CONE_HALF;
   const pts = [{ x, y }];
   for (let i = 0; i <= CONE_RAYS; i++) {
-    const a = facing - CONE_HALF + (2 * CONE_HALF * i) / CONE_RAYS;
-    const d = castRay(grid, x, y, a, CONE_RANGE);
+    const a = facing - half + (2 * half * i) / CONE_RAYS;
+    const d = castRay(grid, x, y, a, range);
     pts.push({ x: x + Math.cos(a) * d, y: y + Math.sin(a) * d });
   }
   return pts;
@@ -48,17 +52,20 @@ export function hasLOS(grid, x1, y1, x2, y2, opts = {}) {
   return true;
 }
 
-// Is the thief inside this guard's cone right now, and how exposed (0..1)?
+// Is the thief inside this viewer's cone right now, and how exposed (0..1)?
+// Works for guards and cameras alike: anything with x, y, facing.
 export function exposure(grid, guard, px, py, opts = {}) {
+  const range = opts.range ?? CONE_RANGE;
+  const half = opts.half ?? CONE_HALF;
   const dx = px - guard.x, dy = py - guard.y;
   const dist = Math.hypot(dx, dy);
-  if (dist > CONE_RANGE) return 0;
+  if (dist > range) return 0;
   let da = Math.atan2(dy, dx) - guard.facing;
   while (da > Math.PI) da -= 2 * Math.PI;
   while (da < -Math.PI) da += 2 * Math.PI;
-  if (Math.abs(da) > CONE_HALF) return 0;
+  if (Math.abs(da) > half) return 0;
   if (!hasLOS(grid, guard.x, guard.y, px, py, opts)) return 0;
-  const edge = 1 - Math.abs(da) / CONE_HALF;
-  const near = 1 - dist / CONE_RANGE;
+  const edge = 1 - Math.abs(da) / half;
+  const near = 1 - dist / range;
   return 0.35 + 0.65 * Math.max(edge * 0.5, near);
 }
