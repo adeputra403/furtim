@@ -34,6 +34,8 @@ function thumbnail(n) {
   g.fillStyle = GOLD;
   for (const l of c.loot) g.fillRect(l.x * 2 - 1, l.y * 2 - 1, 3, 3);
   g.fillStyle = '#a7f3ea'; g.fillRect(c.start.x * 2 - 1, c.start.y * 2 - 1, 3, 3);
+  g.fillStyle = '#38bdf8'; // CCTV mounts: the surveillance layer in miniature
+  for (const cam of c.cameras || []) g.fillRect(cam.tx * 2 - 1, cam.ty * 2 - 1, 3, 3);
   thumbCache.set(n, cv);
   return cv;
 }
@@ -95,17 +97,17 @@ export function renderHUD(ctx, world) {
   ctx.beginPath(); ctx.moveTo(X, 64); ctx.lineTo(X, 704); ctx.stroke();
   let y = 96;
   ctx.fillStyle = INK; ctx.font = `bold ${NORM}px system-ui, sans-serif`;
-  ctx.fillText(`Contract ${world.contractIndex + 1}`, X + 14, y); y += 26;
+  ctx.fillText(`Contract ${world.contractIndex + 1}`, X + 14, y); y += 23;
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
-  ctx.fillText(world.contract.district.name, X + 14, y); y += 24;
+  ctx.fillText(world.contract.district.name, X + 14, y); y += 21;
   ctx.fillStyle = DIM; ctx.font = `${SMALL}px system-ui, sans-serif`;
-  ctx.fillText('Steal all · EXIT', X + 14, y); y += 24;
-  ctx.fillText(`${contract.rooms} rooms · ${contract.doors.length} doors`, X + 14, y); y += 30;
+  ctx.fillText('Steal all · EXIT', X + 14, y); y += 21;
+  ctx.fillText(`${contract.rooms} rooms · ${contract.doors.length} doors`, X + 14, y); y += 20;
 
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
   ctx.fillText('GUARDS', X + 14, y); y += 10;
   for (const g of world.guards) {
-    y += 22;
+    y += 19;
     ctx.fillStyle = INK; ctx.font = `bold ${NORM}px system-ui, sans-serif`;
     ctx.fillText(g.reinforcement ? 'BACKUP' : `G${g.id}`, X + 14, y);
     ctx.fillStyle = g.state === 'ALERT' || g.meter >= 85 ? '#ff5c5c' : g.state === 'SUSPICIOUS' ? '#ffc44d' : '#7dd87d';
@@ -120,11 +122,29 @@ export function renderHUD(ctx, world) {
     ctx.fillText(`${Math.round(g.meter)}%`, VIEW_W - 14, y);
     ctx.textAlign = 'left';
   }
-  y += 26;
+  y += 16;
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
-  ctx.fillText('EXHIBITS', X + 14, y); y += 8;
+  ctx.fillText(world.camLoop > 0 ? `CAMERA · LOOP 0:0${Math.ceil(world.camLoop)}` : `CAMERA · loop ×${world.tools.camLoops} (F)`, X + 14, y); y += 6;
+  for (const c of world.cameras) {
+    y += 19;
+    ctx.fillStyle = '#8fd0ff'; ctx.font = `bold ${NORM}px system-ui, sans-serif`;
+    ctx.fillText(`CAM ${c.id}`, X + 14, y);
+    ctx.fillStyle = world.camLoop > 0 ? DIM : c.meter >= 85 ? '#ff5c5c' : c.meter >= 60 ? '#ffc44d' : '#8fd0ff';
+    ctx.font = `${SMALL}px system-ui, sans-serif`;
+    ctx.fillText(world.camLoop > 0 ? 'looped' : c.meter >= 60 ? 'tracking' : 'sweeping', X + 96, y);
+    ctx.fillStyle = '#232842'; ctx.fillRect(X + 188, y - 13, 28, 11);
+    ctx.fillStyle = c.meter > 70 ? '#ff4d6e' : c.meter > 35 ? '#c084fc' : '#38bdf8';
+    ctx.fillRect(X + 188, y - 13, 28 * c.meter / 100, 11);
+    ctx.fillStyle = INK; ctx.font = `${SMALL}px system-ui, sans-serif`;
+    ctx.textAlign = 'right';
+    ctx.fillText(`${Math.round(c.meter)}%`, VIEW_W - 14, y);
+    ctx.textAlign = 'left';
+  }
+  y += 16;
+  ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
+  ctx.fillText('EXHIBITS', X + 14, y); y += 6;
   for (const l of contract.loot) {
-    y += 24;
+    y += 20;
     ctx.fillStyle = l.taken ? '#7dd87d' : GOLD;
     ctx.font = `bold ${NORM}px system-ui, sans-serif`;
     ctx.fillText(l.taken ? '✓' : '◆', X + 14, y);
@@ -132,10 +152,10 @@ export function renderHUD(ctx, world) {
     ctx.font = `${NORM}px system-ui, sans-serif`;
     ctx.fillText(l.name, X + 42, y);
   }
-  y += 26;
+  y += 16;
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
-  ctx.fillText('DETECTION', X + 14, y); y += 28;
-  const now = Math.round(Math.max(0, ...world.guards.map(g => g.meter)));
+  ctx.fillText('DETECTION', X + 14, y); y += 24;
+  const now = Math.round(Math.max(0, ...world.guards.map(g => g.meter), ...world.cameras.map(c => c.meter)));
   ctx.fillStyle = INK; ctx.font = `bold ${NORM}px system-ui, sans-serif`;
   ctx.fillText(`peak ${Math.round(world.peakMeter)}% → ${now}%`, X + 14, y);
   // sparkline of the last minute
@@ -149,14 +169,14 @@ export function renderHUD(ctx, world) {
     });
     ctx.stroke();
   }
-  y += 34;
+  y += 30;
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
-  ctx.fillText('TOOLS', X + 14, y); y += 28;
+  ctx.fillText('TOOLS', X + 14, y); y += 24;
   ctx.fillStyle = INK; ctx.font = `${NORM}px system-ui, sans-serif`;
-  ctx.fillText(`● stones ×${world.tools.stones}  (Q / click)`, X + 14, y); y += 24;
-  ctx.fillText(`☁ smoke ×${world.tools.smoke}  (E)`, X + 14, y); y += 24;
+  ctx.fillText(`● stones ×${world.tools.stones}  (Q / click)`, X + 14, y); y += 20;
+  ctx.fillText(`☁ smoke ×${world.tools.smoke}  (E)`, X + 14, y); y += 20;
   ctx.fillStyle = player.sneaking ? '#a7f3ea' : DIM;
-  ctx.fillText(player.sneaking ? 'sneaking — faint ring' : 'walking — audible', X + 14, y); y += 26;
+  ctx.fillText(player.sneaking ? 'sneaking — faint ring' : 'walking — audible', X + 14, y); y += 20;
 
   ctx.fillStyle = GOLD; ctx.font = `bold ${SMALL}px system-ui, sans-serif`;
   ctx.fillText('LOG', X + 14, y); y += 8;
