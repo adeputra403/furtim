@@ -2,6 +2,7 @@
 import { TILE, COLS, T_WALL, T_TALL, T_LOW } from './world/districts.js';
 import { buildContract, bfsPath, walkable } from './world/generator.js';
 import { makeGuard, updateGuard } from './ai/guard.js';
+import { makeCameras, updateCameras, loopCameras, camExposure, camClearWindow } from './ai/camera.js';
 import { sendTo, INVESTIGATE_SPEED, clearWindow } from './ai/patrol.js';
 import { exposure, conePolygon } from './vision/occlusion.js';
 import { makeAlarm, raiseAlert, raiseNearMiss, updateAlarm } from './ai/reinforcement.js';
@@ -27,6 +28,7 @@ function makeWorld(contractIndex, progress) {
     stripBase: Math.floor(contractIndex / 24) * 24,
     player: { x: start.x, y: start.y, facing: -Math.PI / 2, sneaking: false, moving: false, caught: false },
     guards: contract.patrols.map((wps, i) => makeGuard(contract.grid, wps, i + 1)),
+    cameras: makeCameras(contract), camLoop: 0, camsLooped: 0,
     alarm: makeAlarm(), noise: makeNoise(), tools: makeTools(), audio: makeAudio(),
     time: 0, peakMeter: 0, history: [], route: [], log: ['Lights out — good hunting'],
     lastKnown: null, footRings: [], clearIn: Infinity, clearTimer: 0,
@@ -73,10 +75,21 @@ function stepWorld(world, dt, input) {
     if (throwStone(world, tx, ty)) world.log.push('Stone thrown');
   }
   if (input.consume('KeyE')) { if (dropSmoke(world)) world.audio.smoke(); }
+  if (input.consume('KeyF')) { if (loopCameras(world)) world.audio.suspicious(); }
   if (input.consume('KeyR')) world.restart = true;
   if (input.consume('Enter') && world.phase === 'result') world.advance = true;
 
   world.smoke = world.tools.clouds;
+  for (const ev of updateCameras(world, dt)) {
+    if (ev.type === 'cam-alert') {
+      world.lastKnown = { x: p.x, y: p.y };
+      raiseAlert(world); world.audio.alert();
+      world.log.push(`CAM ${ev.cam.id} SPOTTED — lockdown!`);
+    } else if (ev.type === 'cam-suspicious') {
+      world.audio.suspicious();
+      world.log.push(`CAM ${ev.cam.id} tracking…`);
+    }
+  }
   for (const g of world.guards) {
     if (world.freezeGuards) continue;
     const events = updateGuard(world, g, dt);
@@ -124,17 +137,25 @@ function stepWorld(world, dt, input) {
     }
   }
 
-  world.peakMeter = Math.max(world.peakMeter, ...world.guards.map(g => g.meter));
+  world.peakMeter = Math.max(world.peakMeter, maxMeter(world));
   world.histTimer -= dt;
-  if (world.histTimer <= 0) { world.histTimer = 0.25; world.history.push(Math.max(0, ...world.guards.map(g => g.meter))); }
+  if (world.histTimer <= 0) { world.histTimer = 0.25; world.history.push(maxMeter(world)); }
   world.routeTimer -= dt;
   if (world.routeTimer <= 0) { world.routeTimer = 0.4; world.route.push({ x: p.x, y: p.y }); }
   world.clearTimer -= dt;
   if (world.clearTimer <= 0) {
     world.clearTimer = 0.3;
-    world.clearIn = Math.min(...world.guards.map(g => clearWindow(world.grid, g, p.x, p.y, exposure)));
+    world.clearIn = Math.min(
+      ...world.guards.map(g => clearWindow(world.grid, g, p.x, p.y, exposure)),
+      ...world.cameras.map(c => camClearWindow(world, c, p.x, p.y)),
+    );
   }
   if (world.log.length > 24) world.log = world.log.slice(-24);
+}
+
+// The hottest meter in the house: guards and camera lenses alike.
+function maxMeter(world) {
+  return Math.max(0, ...world.guards.map(g => g.meter), ...world.cameras.map(c => c.meter));
 }
 
 // ---- staging autopilot: Dijkstra paths that price lit tiles, retreats when hot (also the completability proof) ----
@@ -144,6 +165,7 @@ function litTiles(world) {
     if (!walkable(world.grid, x, y)) continue;
     const c = center({ x, y });
     if (world.guards.some(g => exposure(world.grid, g, c.x, c.y, { sneaking: true, smoke: world.tools.clouds }) > 0)) lit.add(y * COLS + x);
+    else if (world.cameras.some(cam => camExposure(world, cam, c.x, c.y) > 0)) lit.add(y * COLS + x);
   }
   return lit;
 }
@@ -189,19 +211,20 @@ function dijkstraPath(world, targetTile) {
 let pilotCache = { at: -9, path: null, target: '' };
 function autopilotInput(world, targetTile, sneakBelow = 55) {
   const p = world.player;
-  const meter = Math.max(0, ...world.guards.map(g => g.meter));
+  const meter = maxMeter(world);
   const key = `${targetTile.x},${targetTile.y}`;
   if (world.time - pilotCache.at > 0.35 || pilotCache.target !== key) {
     pilotCache = { at: world.time, path: dijkstraPath(world, targetTile), target: key };
   }
   const path = pilotCache.path;
-  const sneaking = meter > 8 || (path && path[1] && world.guards.some(g => exposure(world.grid, g, center(path[1]).x, center(path[1]).y, { sneaking: true, smoke: [] }) > 0));
+  const sneaking = meter > 8 || (path && path[1] && (world.guards.some(g => exposure(world.grid, g, center(path[1]).x, center(path[1]).y, { sneaking: true, smoke: [] }) > 0) || world.cameras.some(c => camExposure(world, c, center(path[1]).x, center(path[1]).y) > 0)));
   const still = { axis: () => ({ x: 0, y: 0, moving: false }), sneaking: true, consume: () => false, mouse: { x: 0, y: 0 } };
   if (!path || path.length < 2) return still;
   const next = center(path[1]);
   const dx = next.x - p.x, dy = next.y - p.y;
   const len = Math.hypot(dx, dy) || 1;
-  const litNext = world.guards.some(g => exposure(world.grid, g, next.x, next.y, { sneaking: true, smoke: world.tools.clouds }) > 0);
+  const litNext = world.guards.some(g => exposure(world.grid, g, next.x, next.y, { sneaking: true, smoke: world.tools.clouds }) > 0)
+    || world.cameras.some(c => camExposure(world, c, next.x, next.y) > 0);
   if (litNext && meter > sneakBelow) return still;
   return {
     axis: () => ({ x: dx / len, y: dy / len, moving: true }),
@@ -211,8 +234,10 @@ function autopilotInput(world, targetTile, sneakBelow = 55) {
 
 function driveTo(world, tile, maxSeconds, sneakBelow) {
   for (let t = 0; t < maxSeconds; t += STEP) {
-    const meter = Math.max(0, ...world.guards.map(g => g.meter));
+    const meter = maxMeter(world);
     if (meter > 88 && world.tools.smoke > 0) dropSmoke(world);
+    // a hot lens is what the cam loop exists for: spend it to cross
+    if (world.cameras.some(c => c.meter > 18) && world.tools.camLoops > 0) loopCameras(world);
     const goal = meter > 68 ? nearestCoverTile(world) : tile;
     stepWorld(world, STEP, autopilotInput(world, goal, sneakBelow));
     const p = world.player, c = center(tile);
@@ -233,6 +258,66 @@ function stageNoise(world, kind, heardGuard) {
        { x: p.x, y: p.y, r: 31, maxR: 40, kind, heard: new Set() }]
     : [{ x: p.x, y: p.y, r: 44, maxR: 104, kind, heard },
        { x: p.x, y: p.y, r: 92, maxR: 104, kind, heard }];
+}
+
+// Aim one camera's sweep so its cone crosses a doorway in the staged
+// frame: the hero must show the lens working, not just mounted. Scores
+// every sweep offset by how much floor beyond a doorway the cone
+// genuinely lights — a sight line through a door tile, not open-floor
+// coverage a wall-side mount gets for free.
+function aimCameraAtDoor(world) {
+  const doorSet = new Set(world.contract.doors.map(d => d.y * COLS + d.x));
+  const crossesDoor = (ox, oy, px, py) => {
+    const dist = Math.hypot(px - ox, py - oy);
+    const steps = Math.max(2, Math.ceil(dist / 7));
+    for (let i = 1; i < steps; i++) {
+      if (dist * i / steps <= TILE) continue;
+      const tx = Math.floor((ox + (px - ox) * i / steps) / TILE);
+      const ty = Math.floor((oy + (py - oy) * i / steps) / TILE);
+      if (doorSet.has(ty * COLS + tx)) return true;
+    }
+    return false;
+  };
+  let best = null;
+  for (const cam of world.cameras) {
+    for (let off = -1.05; off <= 1.051; off += 0.1) {
+      const facing = cam.baseFacing + off;
+      const sim = { ...cam, facing };
+      let doorHit = 0, cross = 0, covered = 0;
+      for (let y = 1; y < 19; y++) for (let x = 1; x < 30; x++) {
+        if (!walkable(world.grid, x, y)) continue;
+        const p = center({ x, y });
+        if (exposure(world.grid, sim, p.x, p.y, { range: 6.5 * TILE, half: 0.52, sneaking: false, smoke: [] }) <= 0) continue;
+        covered++;
+        if (doorSet.has(y * COLS + x)) doorHit++;
+        else if (crossesDoor(cam.x, cam.y, p.x, p.y)) cross++;
+      }
+      const reach = Math.max(...conePolygon(world.grid, cam.x, cam.y, facing, { range: 6.5 * TILE, half: 0.52 }).map(p => Math.hypot(p.x - cam.x, p.y - cam.y)));
+      const score = cross * 25 + doorHit * 80 + covered + reach / 20;
+      if (!best || score > best.score) best = { cam, off, score, cross, doorHit };
+    }
+  }
+  if (!best) return null;
+  const { cam, off } = best;
+  cam.phase = Math.asin(Math.max(-1, Math.min(1, off / 1.05))) - world.time * cam.speed;
+  cam.facing = cam.baseFacing + off;
+  cam.meter = 40; cam.peak = Math.max(cam.peak, 40);
+  return cam;
+}
+
+// Park every other camera on a facing with real cone reach, so no staged
+// frame shows a lens staring into its own wall as a thin sliver.
+function settleCameras(world, except) {
+  for (const cam of world.cameras) {
+    if (cam === except) continue;
+    let bestOff = 0, bestReach = -1;
+    for (let off = -1.05; off <= 1.051; off += 0.15) {
+      const reach = Math.max(...conePolygon(world.grid, cam.x, cam.y, cam.baseFacing + off, { range: 6.5 * TILE, half: 0.52 }).map(p => Math.hypot(p.x - cam.x, p.y - cam.y)));
+      if (reach > bestReach) { bestReach = reach; bestOff = off; }
+    }
+    cam.phase = Math.asin(Math.max(-1, Math.min(1, bestOff / 1.05))) - world.time * cam.speed;
+    cam.facing = cam.baseFacing + bestOff;
+  }
 }
 
 function stageHero(progress) {
@@ -300,6 +385,9 @@ function stageHero(progress) {
   world.clearIn = 2.4;
   world.history = [4, 9, 18, 34, 52, 71, 82, 76, 63, 51, 44, 40];
   stageNoise(world, 'sneak'); // creeping behind cover: a small ring at the feet
+  const heroCam = aimCameraAtDoor(world);
+  settleCameras(world, heroCam);
+  if (heroCam) world.log.push(`CAM ${heroCam.id} sweeping the door`);
   return world;
 }
 
@@ -335,6 +423,9 @@ function stageHeroCalm(progress) {
   world.clearIn = 2.4;
   world.history = [4, 9, 18, 34, 52, 71, 82, 76, 63, 51, 44, 40];
   stageNoise(world, 'sneak');
+  const calmCam = aimCameraAtDoor(world);
+  settleCameras(world, calmCam);
+  if (calmCam) world.log.push(`CAM ${calmCam.id} sweeping the door`);
   world.phase = 'play'; world.player.caught = false; world.result = null;
   return world;
 }
@@ -397,77 +488,71 @@ function nearestGuard(world) {
 function stageNear(progress) {
   const world = makeWorld(1, progress); // Contract 2 · Hall of Portraits 2
   for (let t = 0; t < 4; t += STEP) stepWorld(world, STEP, idleInput());
-  const g = world.guards[0];
-  // a guard paused in a doorway or behind a cover row has no visible cone
-  // (walls and tall cover clip every ray): let the patrol run until G1
-  // stands somewhere its cone actually shows, then freeze it there
-  const coneReach = () => Math.max(...conePolygon(world.grid, g.x, g.y, g.facing).map(p => Math.hypot(p.x - g.x, p.y - g.y)));
-  for (let t = 0; t < 24 && coneReach() < 130; t += STEP) stepWorld(world, STEP, idleInput());
-  world.freezeGuards = true; // hold the patrol still so the staged moment is exact
-  // walls clip cones now: walk into G1's room first (through the doorway,
-  // guards frozen so the meter stays at zero), then pick the cone tile
-  const front = tileOf(g.x + Math.cos(g.facing) * 4 * TILE, g.y + Math.sin(g.facing) * 4 * TILE);
-  if (walkable(world.grid, front.x, front.y)) driveTo(world, front, 40, 100);
-  else driveTo(world, tileOf(g.x, g.y), 40, 100);
-  // target: a walkable tile inside G1's cone, one step from cover
-  let target = null, bestScore = -Infinity;
-  for (let y = 1; y < 19; y++) for (let x = 1; x < 30; x++) {
-    if (!walkable(world.grid, x, y)) continue;
-    const c = center({ x, y });
-    const d = Math.hypot(c.x - g.x, c.y - g.y);
-    if (d < 50 || d > 140) continue;
-    if (exposure(world.grid, g, c.x, c.y, { sneaking: false, smoke: [] }) <= 0) continue;
-    const nearCover = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
-      const v = world.grid[(y + dy) * COLS + x + dx];
-      return v === T_LOW || v === T_TALL;
-    });
-    const nearLoot = world.contract.loot.some(l => !l.taken && Math.hypot(center(l).x - c.x, center(l).y - c.y) < 100);
-    const score = 200 - Math.abs(d - 84) + (nearCover ? 100 : 0) - (nearLoot ? 220 : 0);
-    if (score > bestScore && bfsPath(world.grid, tileOf(world.player.x, world.player.y).x, tileOf(world.player.x, world.player.y).y, x, y)) {
-      bestScore = score; target = { x, y };
-    }
-  }
-  if (target) driveTo(world, target, 30, 100);
-  // the staged meter only reads true if the thief is really in the cone
-  // with line of sight: verify with G1 facing the thief, and if cover or
-  // a wall intervenes, move to the nearest tile that is genuinely exposed
-  const exposedHere = () => {
-    const f = Math.atan2(world.player.y - g.y, world.player.x - g.x);
-    return exposure(world.grid, { ...g, facing: f }, world.player.x, world.player.y, { sneaking: false, smoke: [] }) > 0;
-  };
-  if (!exposedHere()) {
-    let best = null, bestD = Infinity;
+  world.freezeGuards = true; // hold patrols still so the staged moment is exact
+  // The near miss now belongs to a camera: pick the lens whose cone can
+  // genuinely reach a walkable tile near cover, walk the thief into its
+  // edge, and freeze the sweep on him at 95%.
+  let staged = null;
+  for (const cam of world.cameras) {
+    let target = null, bestScore = -Infinity;
     for (let y = 1; y < 19; y++) for (let x = 1; x < 30; x++) {
       if (!walkable(world.grid, x, y)) continue;
       const c = center({ x, y });
-      const d = Math.hypot(c.x - g.x, c.y - g.y);
-      if (d < 55 || d > 135) continue;
-      const f = Math.atan2(c.y - g.y, c.x - g.x);
-      if (exposure(world.grid, { ...g, facing: f }, c.x, c.y, { sneaking: false, smoke: [] }) <= 0) continue;
-      // keep the thief clear of loot name pills (drawn under the actors)
+      const d = Math.hypot(c.x - cam.x, c.y - cam.y);
+      if (d < 60 || d > 175) continue;
+      const f = Math.atan2(c.y - cam.y, c.x - cam.x);
+      let off = f - cam.baseFacing;
+      while (off > Math.PI) off -= 2 * Math.PI;
+      while (off < -Math.PI) off += 2 * Math.PI;
+      if (Math.abs(off) > 1.05) continue;
+      if (exposure(world.grid, { ...cam, facing: f }, c.x, c.y, { range: 6.5 * TILE, half: 0.52, sneaking: false, smoke: [] }) <= 0) continue;
+      const nearCover = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+        const v = world.grid[(y + dy) * COLS + x + dx];
+        return v === T_LOW || v === T_TALL;
+      });
       const nearLoot = world.contract.loot.some(l => !l.taken && Math.hypot(center(l).x - c.x, center(l).y - c.y) < 100);
-      const score = d + (nearLoot ? 220 : 0);
-      if (score < bestD) { bestD = score; best = { x, y }; }
-    }
-    if (best) {
-      if (!driveTo(world, best, 30, 100)) {
-        const c = center(best);
-        world.player.x = c.x; world.player.y = c.y;
+      const score = 200 - Math.abs(d - 110) + (nearCover ? 100 : 0) - (nearLoot ? 220 : 0);
+      if (score > bestScore && bfsPath(world.grid, tileOf(world.player.x, world.player.y).x, tileOf(world.player.x, world.player.y).y, x, y)) {
+        bestScore = score; target = { x, y };
       }
-      world.player.facing = Math.atan2(world.player.y - g.y, world.player.x - g.x);
     }
+    if (target) { staged = { cam, target }; break; }
   }
-  // Mid-step inside the cone: the running ring has washed over G1, and a
-  // 95% meter has already lifted the house tier to SUSPICIOUS (the same
-  // rule updateAlarm applies live at 60%).
-  world.player.sneaking = false;
-  world.player.moving = true;
-  g.facing = Math.atan2(world.player.y - g.y, world.player.x - g.x);
+  if (staged) {
+    if (!driveTo(world, staged.target, 40, 100)) {
+      const c = center(staged.target);
+      world.player.x = c.x; world.player.y = c.y;
+    }
+    const cam = staged.cam;
+    const want = Math.atan2(world.player.y - cam.y, world.player.x - cam.x);
+    let off = want - cam.baseFacing;
+    while (off > Math.PI) off -= 2 * Math.PI;
+    while (off < -Math.PI) off += 2 * Math.PI;
+    cam.phase = Math.asin(Math.max(-1, Math.min(1, off / 1.05))) - world.time * cam.speed;
+    cam.facing = want;
+    cam.meter = 95; cam.peak = 95; cam.state = 'TRACKING';
+    for (const other of world.cameras) if (other !== cam) { other.meter = 0; other.state = 'SWEEPING'; }
+    world.player.facing = Math.atan2(world.player.y - cam.y, world.player.x - cam.x);
+    // the nearest guard has heard the running step and is turning in
+    const g = nearestGuard(world);
+    g.meter = 40; g.state = 'SUSPICIOUS'; g.peak = 40;
+    g.facing = Math.atan2(world.player.y - g.y, world.player.x - g.x);
+    for (const other of world.guards) if (other !== g) { other.meter = 0; other.state = 'CALM'; }
+    world.player.sneaking = false;
+    world.player.moving = true;
+    world.alarm.tier = 1; // a 95% lens lifts the house tier, same rule as a guard
+    world.peakMeter = 95;
+    world.clearIn = 0.4;
+    world.history = [6, 14, 28, 47, 66, 84, 95];
+    world.log = ['Footsteps close by', `CAM ${cam.id} tracking…`, 'Meter at 95% — break the cone!'];
+    settleCameras(world, cam);
+    stageNoise(world, 'step', g);
+    return world;
+  }
+  // fallback: no lens could stage — keep the guard near-miss composition
+  const g = world.guards[0];
   g.meter = 95; g.state = 'SUSPICIOUS'; g.peak = 95;
-  for (const other of world.guards) if (other !== g) { other.meter = 0; other.state = 'CALM'; }
-  world.alarm.tier = 1;
-  world.peakMeter = 95;
-  world.clearIn = 0.4;
+  world.alarm.tier = 1; world.peakMeter = 95; world.clearIn = 0.4;
   world.history = [6, 14, 28, 47, 66, 84, 95];
   world.log = ['Footsteps close by', 'Guard suspicious…', 'Meter at 95% — break the cone!'];
   stageNoise(world, 'step', g);
@@ -488,19 +573,69 @@ function stageDistrict(progress) {
   world.log = ['Lights out — Dome', 'Lifted: ' + world.contract.loot[0].name, 'Shadow: detection crawls'];
   world.player.moving = true; // walking the shadow pool, ring at the feet
   stageNoise(world, 'step');
+  // the Dome shot is the cam-loop proof: cones dark, countdown running
+  settleCameras(world, null);
+  loopCameras(world);
+  world.camLoop = 3.6; // label reads CAM LOOPED 0:04
   return world;
 }
 
 function stageResult(progress) {
-  for (let attempt = 0; attempt < 10; attempt++) {
+  // The result shot must prove two things: the contract is completable
+  // with cameras live, and the cam loop earns its place. So the pilot
+  // deliberately crosses one camera-watched threshold mid-route (the
+  // loop fires from driveTo when the lens meter climbs), and we keep
+  // the first GHOST the attempts produce.
+  let best = null;
+  for (let attempt = 0; attempt < 12; attempt++) {
     const world = makeWorld(attempt, progress);
     let ok = true;
-    for (const loot of world.contract.loot) {
+    for (let li = 0; li < world.contract.loot.length; li++) {
+      const loot = world.contract.loot[li];
+      if (li === 1) {
+        // cross a watched tile: walkable, currently lit by a lens
+        let watched = null;
+        for (let y = 1; y < 19 && !watched; y++) for (let x = 1; x < 30; x++) {
+          if (!walkable(world.grid, x, y)) continue;
+          const p = center({ x, y });
+          if (world.cameras.some(c => camExposure(world, c, p.x, p.y) > 0)
+            && bfsPath(world.grid, tileOf(world.player.x, world.player.y).x, tileOf(world.player.x, world.player.y).y, x, y)) {
+            watched = { x, y }; break;
+          }
+        }
+        if (watched) {
+          driveTo(world, watched, 60, 100);
+          // stand in the lens a beat: the meter climbs, the pilot spends
+          // the cam loop (the F press a player makes), then crosses dark.
+          // The sweep may have moved on during the walk, so re-target a
+          // currently lit tile until the lens actually tracks the thief.
+          for (let t = 0; t < 14 && !world.player.caught && world.phase === 'play'; t += STEP) {
+            stepWorld(world, STEP, idleInput());
+            if (world.cameras.some(c => c.meter > 22)) { loopCameras(world); break; }
+            if (t > 3 && !world.cameras.some(c => camExposure(world, c, world.player.x, world.player.y) > 0)) {
+              let lit = null;
+              for (let y = 1; y < 19 && !lit; y++) for (let x = 1; x < 30; x++) {
+                if (!walkable(world.grid, x, y)) continue;
+                const p = center({ x, y });
+                if (world.cameras.some(c => camExposure(world, c, p.x, p.y) > 0)) { lit = { x, y }; break; }
+              }
+              if (lit) driveTo(world, lit, 20, 100);
+              t = 0;
+            }
+          }
+        }
+        if (world.player.caught || world.phase !== 'play') { ok = false; break; }
+      }
       if (!driveTo(world, { x: loot.x, y: loot.y }, 150)) { ok = false; break; }
     }
     if (ok) driveTo(world, world.contract.exit, 150);
-    if (world.phase === 'result' && world.result && world.result.rank !== 'CAUGHT') return world;
+    if (world.phase === 'result' && world.result && world.result.rank !== 'CAUGHT') {
+      if (world.result.rank === 'GHOST' && world.camsLooped > 0) return world;
+      const score = w => (w.result.rank === 'GHOST' ? 2 : 0) + (w.camsLooped > 0 ? 1 : 0);
+      if (!best || score(world) > score(best)) best = world;
+    }
   }
+  if (best) return best;
   // last resort: replay contract 1 with maximum patience
   const world = makeWorld(0, progress);
   for (const loot of world.contract.loot) driveTo(world, { x: loot.x, y: loot.y }, 300, 35);
@@ -569,8 +704,10 @@ window.render_game_to_text = () => JSON.stringify({
   lockdown: Math.round(world.alarm.lockdown * 10) / 10,
   loot: world.contract.loot.map(l => ({ name: l.name, taken: l.taken })),
   guards: world.guards.map(g => ({ id: g.id, state: g.state, meter: Math.round(g.meter) })),
+  cameras: world.cameras.map(c => ({ id: c.id, state: c.state, meter: Math.round(c.meter) })),
+  camLoop: Math.round(world.camLoop * 10) / 10, camsLooped: world.camsLooped,
   peak: Math.round(world.peakMeter),
   player: tileOf(world.player.x, world.player.y),
   solvable: world.contract.solvable,
 });
-window.__furtim = { makeWorld, stageHero, stageNear, stageDistrict, stageResult, buildContract, CONTRACT_COUNT };
+window.__furtim = { makeWorld, stageHero, stageNear, stageDistrict, stageResult, buildContract, CONTRACT_COUNT, stepWorld, driveTo, loopCameras, camExposure, makeProgress };
