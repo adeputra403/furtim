@@ -1,5 +1,5 @@
 // FURTIM — boot, world assembly and the simulation step that ties guards, cones, noise, tools and alarm together
-import { TILE, COLS, T_WALL, T_TALL, T_LOW } from './world/districts.js';
+import { TILE, COLS, T_WALL, T_TALL, T_LOW, DISTRICTS } from './world/districts.js';
 import { buildContract, bfsPath, walkable } from './world/generator.js';
 import { makeGuard, updateGuard } from './ai/guard.js';
 import { makeCameras, updateCameras, loopCameras, camExposure, camClearWindow } from './ai/camera.js';
@@ -644,6 +644,106 @@ function stageResult(progress) {
   return world;
 }
 
+
+// Worst-case right-panel staging (R3b verification only, not in
+// shots.json): a guards-[3,4] district contract with 4 base patrols and
+// 3 cameras, staged in lockdown with a BACKUP reinforcement — the full
+// 8-row roster the panel cursor layout is budgeted for.
+function stagePanelTest(progress) {
+  let idx = 0;
+  outer:
+  for (let d = 0; d < DISTRICTS.length; d++) {
+    if (DISTRICTS[d].guards[0] !== 3 || DISTRICTS[d].guards[1] !== 4) continue;
+    for (let s2 = 0; s2 < 12; s2++) {
+      const c = buildContract(d, s2);
+      if (c.patrols.length === 4 && c.cameras.length === 3) { idx = d * 12 + s2; break outer; }
+    }
+  }
+  const world = makeWorld(idx, progress);
+  // thief mid-field, sneaking: a walkable tile near the centre that
+  // also stands clear of the patrols, so the staged labels stay apart
+  let ptile = tileOf(world.player.x, world.player.y), bestScore = -Infinity;
+  for (let yy = 1; yy < 19; yy++) for (let xx = 1; xx < 30; xx++) {
+    if (!walkable(world.grid, xx, yy)) continue;
+    const centreD = Math.abs(xx - 15) + Math.abs(yy - 10);
+    if (centreD > 7) continue;
+    const c = center({ x: xx, y: yy });
+    const guardD = Math.min(...world.guards.map(g => Math.hypot(g.x - c.x, g.y - c.y)));
+    const score = guardD - centreD * 18;
+    if (score > bestScore) { bestScore = score; ptile = { x: xx, y: yy }; }
+  }
+  const pc = center(ptile);
+  world.player.x = pc.x; world.player.y = pc.y;
+  world.player.sneaking = true; world.player.moving = false; world.player.caught = false;
+  // last seen = where he was spotted, a few tiles behind where he now
+  // creeps, so its pill never stacks on the YOU pill
+  let spot = pc, bestSpot = Infinity;
+  for (let yy = 1; yy < 19; yy++) for (let xx = 1; xx < 30; xx++) {
+    if (!walkable(world.grid, xx, yy)) continue;
+    const c = center({ x: xx, y: yy });
+    const d = Math.hypot(c.x - (pc.x + 96), c.y - (pc.y + 32));
+    if (d < bestSpot) { bestSpot = d; spot = c; }
+  }
+  world.lastKnown = { x: spot.x, y: spot.y };
+  // keep patrol labels apart in the staged frame: a guard standing on
+  // another's label steps to its next waypoint instead
+  for (let i = 1; i < world.guards.length; i++) {
+    const g = world.guards[i];
+    for (let k = 0; k < g.waypoints.length; k++) {
+      const clash = world.guards.slice(0, i).some(o => Math.hypot(o.x - g.x, o.y - g.y) < 72);
+      if (!clash) break;
+      const wp = center(g.waypoints[(g.wpIndex + k) % g.waypoints.length]);
+      g.x = wp.x; g.y = wp.y;
+    }
+  }
+  // BACKUP reinforcement hunting the last known spot, a few tiles off
+  const backup = makeGuard(world.grid, [world.contract.start, world.contract.exit], world.guards.length + 1);
+  backup.reinforcement = true;
+  let btile = ptile; bestScore = -Infinity;
+  for (let yy = 1; yy < 19; yy++) for (let xx = 1; xx < 30; xx++) {
+    if (!walkable(world.grid, xx, yy)) continue;
+    const c = center({ x: xx, y: yy });
+    const playerD = Math.hypot(c.x - pc.x, c.y - pc.y);
+    if (playerD < 110 || playerD > 210) continue;
+    const guardD = Math.min(...world.guards.map(g => Math.hypot(g.x - c.x, g.y - c.y)));
+    const score = guardD - Math.abs(playerD - 150);
+    if (score > bestScore) { bestScore = score; btile = { x: xx, y: yy }; }
+  }
+  const bc = center(btile);
+  backup.x = bc.x; backup.y = bc.y;
+  backup.facing = Math.atan2(spot.y - bc.y, spot.x - bc.x);
+  backup.state = 'SUSPICIOUS'; backup.meter = 18; backup.peak = 60;
+  backup.lastSeen = { ...world.lastKnown };
+  world.guards.push(backup);
+  world.player.facing = Math.atan2(bc.y - pc.y, bc.x - pc.x);
+  // lockdown live, meters varied: one lens tracking, one guard suspicious
+  world.alarm.tier = 3; world.alarm.lockdown = 8; world.alarm.alerts = 1;
+  world.guards[0].meter = 55; world.guards[0].state = 'SUSPICIOUS'; world.guards[0].peak = 55;
+  world.guards[0].facing = Math.atan2(pc.y - world.guards[0].y, pc.x - world.guards[0].x);
+  const lowMeters = [8, 15, 22];
+  for (let i = 1; i < 4; i++) { world.guards[i].meter = lowMeters[i - 1]; world.guards[i].state = 'CALM'; world.guards[i].peak = lowMeters[i - 1]; }
+  const hotCam = world.cameras[0];
+  hotCam.meter = 70; hotCam.state = 'TRACKING'; hotCam.peak = 70;
+  const want = Math.atan2(pc.y - hotCam.y, pc.x - hotCam.x);
+  let off = want - hotCam.baseFacing;
+  while (off > Math.PI) off -= 2 * Math.PI;
+  while (off < -Math.PI) off += 2 * Math.PI;
+  off = Math.max(-1.05, Math.min(1.05, off));
+  hotCam.phase = Math.asin(Math.max(-1, Math.min(1, off / 1.05))) - world.time * hotCam.speed;
+  hotCam.facing = hotCam.baseFacing + off;
+  world.cameras[1].meter = 10; world.cameras[1].state = 'SWEEPING'; world.cameras[1].peak = 10;
+  world.cameras[2].meter = 25; world.cameras[2].state = 'SWEEPING'; world.cameras[2].peak = 25;
+  settleCameras(world, hotCam);
+  world.peakMeter = 88;
+  world.history = [5, 12, 25, 44, 63, 88, 79, 70, 58, 47, 40, 35];
+  world.time = 74;
+  world.clearIn = 1.8;
+  world.contract.loot[0].taken = true;
+  world.log = ['Lifted: ' + world.contract.loot[0].name, `CAM ${hotCam.id} tracking…`, 'SPOTTED — lockdown!'];
+  stageNoise(world, 'sneak');
+  return world;
+}
+
 // ---- boot ----
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -671,6 +771,10 @@ if (shot === 'hero') {
 } else if (shot === 'district') {
   for (let i = 0; i < 48; i++) progress.ghosted.add(i);
   world = stageDistrict(progress);
+  render();
+} else if (shot === 'paneltest') {
+  for (let i = 0; i < 12; i++) progress.ghosted.add(i);
+  world = stagePanelTest(progress);
   render();
 } else if (shot === 'result') {
   world = stageResult(progress);
@@ -710,4 +814,4 @@ window.render_game_to_text = () => JSON.stringify({
   player: tileOf(world.player.x, world.player.y),
   solvable: world.contract.solvable,
 });
-window.__furtim = { makeWorld, stageHero, stageNear, stageDistrict, stageResult, buildContract, CONTRACT_COUNT, stepWorld, driveTo, loopCameras, camExposure, makeProgress };
+window.__furtim = { makeWorld, stageHero, stageNear, stageDistrict, stageResult, stagePanelTest, buildContract, CONTRACT_COUNT, stepWorld, driveTo, loopCameras, camExposure, makeProgress };
