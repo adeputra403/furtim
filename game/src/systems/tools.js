@@ -1,12 +1,13 @@
-// STONES = 3, SMOKE = 2 — thrown stones pull guards off route; smoke breaks line of sight for a few seconds
+// STONES = 3, SMOKE = 2, CAM_LOOPS = 1 — thrown stones pull guards off route; smoke breaks line of sight; the cam loop freezes every CCTV cone for 5 seconds
 import { emitRing, STONE_NOISE_RADIUS } from './noise.js';
 
 export const STONES = 3;
 export const SMOKE = 2;
+export const CAM_LOOPS = 1;
 export const SMOKE_SECONDS = 4.5;
 
 export function makeTools() {
-  return { stones: STONES, smoke: SMOKE, flying: [], clouds: [] };
+  return { stones: STONES, smoke: SMOKE, camLoops: CAM_LOOPS, flying: [], clouds: [] };
 }
 
 export function throwStone(world, tx, ty) {
