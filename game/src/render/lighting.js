@@ -930,6 +930,18 @@ function drawCameras(ctx, world) {
 function drawCameraLabels(ctx, world) {
   const looped = world.camLoop > 0;
   const rects = [];
+  const pxp = world.player.x + FIELD_X, pyp = world.player.y + FIELD_Y;
+  // Guard name-label rects (labels drawn under each guard at gy+58 in
+  // bold 19px): a CAM pill must never sit on one (R3b, Claude verdict —
+  // the old one-step nudge still let CAM 2 cover BACKUP in the hero).
+  const guardRects = world.guards.map(g => {
+    ctx.font = 'bold 19px system-ui, sans-serif';
+    const gw = ctx.measureText(g.reinforcement ? 'BACKUP' : `G${g.id}`).width;
+    const gx = g.x + FIELD_X, gy = g.y + FIELD_Y;
+    return { x: gx - gw / 2 - 4, y: gy + 58 - 20, w: gw + 8, h: 26 };
+  });
+  const overlaps = (a, b, pad) => a.x - pad < b.x + b.w && a.x + a.w + pad > b.x && a.y - pad < b.y + b.h && a.y + a.h + pad > b.y;
+  const offsets = [[0, 0], [0, -26], [0, 26], [0, -52], [0, 52], [-44, 0], [44, 0], [-44, -26], [44, -26], [-44, 26], [44, 26], [0, -78], [0, 78]];
   for (const cam of world.cameras) {
     const x = cam.x + FIELD_X, y = cam.y + FIELD_Y;
     const label = looped ? `CAM LOOPED 0:0${Math.ceil(world.camLoop)}`
@@ -938,24 +950,33 @@ function drawCameraLabels(ctx, world) {
     ctx.font = 'bold 16px system-ui, sans-serif'; ctx.textAlign = 'center';
     const w = ctx.measureText(label).width + 16;
     const back = cam.facing + Math.PI;
-    let lx = x + Math.cos(back) * 34, ly = y + Math.sin(back) * 34;
+    let baseX = x + Math.cos(back) * 34, baseY = y + Math.sin(back) * 34;
     // never sit on the thief: step sideways along the wall instead
-    const pxp = world.player.x + FIELD_X, pyp = world.player.y + FIELD_Y;
-    if (Math.hypot(lx - pxp, ly - pyp) < 78) {
+    if (Math.hypot(baseX - pxp, baseY - pyp) < 78) {
       const perp = cam.facing + Math.PI / 2;
       const side = (pxp - x) * Math.cos(perp) + (pyp - y) * Math.sin(perp) > 0 ? -1 : 1;
-      lx += Math.cos(perp) * 44 * side; ly += Math.sin(perp) * 44 * side;
+      baseX += Math.cos(perp) * 44 * side; baseY += Math.sin(perp) * 44 * side;
     }
-    lx = Math.max(w / 2 + 4, Math.min(COLS * TILE - w / 2 - 4, lx));
-    ly = Math.max(FIELD_Y + 4, Math.min(FIELD_Y + ROWS * TILE - 26, ly - 11));
-    // keep the pill off the camera's own hot "!" marker above the mount
-    if (Math.abs(lx - x) < w / 2 + 12 && ly < y - 6 && ly + 22 > y - 48)
-      ly = Math.min(FIELD_Y + ROWS * TILE - 26, y + 18);
-    // and off guard name labels (drawn under each guard)
-    for (const g of world.guards) {
-      const gx = g.x + FIELD_X, gy = g.y + FIELD_Y + 58;
-      if (Math.abs(lx - gx) < w / 2 + 34 && Math.abs(ly + 11 - gy) < 20)
-        ly = Math.max(FIELD_Y + 4, ly - 30);
+    baseY -= 11; // base position is the pill top, as before
+    // the camera's own hot "!" marker above the mount
+    const bang = (!looped && cam.meter >= 85) ? { x: x - 14, y: y - 52, w: 28, h: 26 } : null;
+    // rect-based placement: first candidate that clears every guard
+    // label and every pill already placed (2px padding), stays >=64px
+    // from the player's centre, and misses the "!" marker
+    let lx = null, ly = null;
+    for (const [ox, oy] of offsets) {
+      const cx2 = Math.max(w / 2 + 4, Math.min(COLS * TILE - w / 2 - 4, baseX + ox));
+      const cy2 = Math.max(FIELD_Y + 4, Math.min(FIELD_Y + ROWS * TILE - 26, baseY + oy));
+      const rect = { x: cx2 - w / 2, y: cy2, w, h: 22 };
+      if (guardRects.some(r => overlaps(rect, r, 2))) continue;
+      if (rects.some(r => overlaps(rect, r, 2))) continue;
+      if (Math.hypot(cx2 - pxp, cy2 + 11 - pyp) < 64) continue;
+      if (bang && overlaps(rect, bang, 2)) continue;
+      lx = cx2; ly = cy2; break;
+    }
+    if (lx === null) { // no clean candidate: clamped base, as before
+      lx = Math.max(w / 2 + 4, Math.min(COLS * TILE - w / 2 - 4, baseX));
+      ly = Math.max(FIELD_Y + 4, Math.min(FIELD_Y + ROWS * TILE - 26, baseY));
     }
     rects.push({ x: lx - w / 2, y: ly, w, h: 22 });
     ctx.fillStyle = looped ? 'rgba(10,14,24,0.94)' : cam.meter >= 60 ? 'rgba(24,8,16,0.94)' : 'rgba(6,16,28,0.94)';
@@ -1337,7 +1358,12 @@ function drawLastSeenLabel(ctx, world) {
   const lw2 = ctx.measureText('last seen').width + 14;
   const crowded = world.guards.some(g => Math.hypot(g.x + FIELD_X - x, g.y + FIELD_Y - y) < 56);
   const lx2 = Math.max(lw2 / 2 + 4, Math.min(COLS * TILE - lw2 / 2 - 4, x + (crowded ? 64 : 0)));
-  const ly2 = Math.max(FIELD_Y + 4, y - 44);
+  let ly2 = Math.max(FIELD_Y + 4, y - 44);
+  // step down when a CAM pill already owns this spot, so the two
+  // labels never stack (R3b)
+  const lsRect = { x: lx2 - lw2 / 2, y: ly2, w: lw2, h: 22 };
+  if ((world.__camLabelRects || []).some(r => lsRect.x < r.x + r.w && lsRect.x + lsRect.w > r.x && lsRect.y < r.y + r.h && lsRect.y + lsRect.h > r.y))
+    ly2 = Math.min(FIELD_Y + ROWS * TILE - 26, ly2 + 26);
   ctx.fillStyle = 'rgba(16,8,6,0.92)';
   ctx.fillRect(lx2 - lw2 / 2, ly2, lw2, 22);
   ctx.strokeStyle = 'rgba(255,139,110,0.85)'; ctx.lineWidth = 1.5;
