@@ -961,8 +961,8 @@ function drawCameraLabels(ctx, world) {
     // the camera's own hot "!" marker above the mount
     const bang = (!looped && cam.meter >= 85) ? { x: x - 14, y: y - 52, w: 28, h: 26 } : null;
     // rect-based placement: first candidate that clears every guard
-    // label and every pill already placed (2px padding), stays >=64px
-    // from the player's centre, and misses the "!" marker
+    // label and every pill already placed (2px padding), stays >=84px
+    // from the player's centre (R3c, was 64), and misses the "!" marker
     let lx = null, ly = null;
     for (const [ox, oy] of offsets) {
       const cx2 = Math.max(w / 2 + 4, Math.min(COLS * TILE - w / 2 - 4, baseX + ox));
@@ -970,7 +970,7 @@ function drawCameraLabels(ctx, world) {
       const rect = { x: cx2 - w / 2, y: cy2, w, h: 22 };
       if (guardRects.some(r => overlaps(rect, r, 2))) continue;
       if (rects.some(r => overlaps(rect, r, 2))) continue;
-      if (Math.hypot(cx2 - pxp, cy2 + 11 - pyp) < 64) continue;
+      if (Math.hypot(cx2 - pxp, cy2 + 11 - pyp) < 84) continue;
       if (bang && overlaps(rect, bang, 2)) continue;
       lx = cx2; ly = cy2; break;
     }
@@ -1018,9 +1018,12 @@ function drawConeBlockedCallouts(ctx, world) {
     const w = ctx.measureText('cone blocked').width + 14;
     let lx = Math.max(w / 2 + 4, Math.min(COLS * TILE - w / 2 - 4, pill.x));
     let ly = Math.max(FIELD_Y + 4, Math.min(FIELD_Y + ROWS * TILE - 24, pill.y - 10));
+    // keep the pill >=96px from the thief (R3c, was 64) with a wider
+    // candidate fan, so it steps well clear of the YOU pill instead of
+    // hovering at its edge
     const hits = (rx, ry) => avoid.some(r => rx - w / 2 < r.x + r.w && rx + w / 2 > r.x && ry < r.y + r.h && ry + 20 > r.y)
-      || Math.hypot(rx - (world.player.x + FIELD_X), ry + 10 - (world.player.y + FIELD_Y)) < 64;
-    for (const [ox, oy] of [[0, 26], [0, -26], [52, 0], [-52, 0], [0, 52]]) {
+      || Math.hypot(rx - (world.player.x + FIELD_X), ry + 10 - (world.player.y + FIELD_Y)) < 96;
+    for (const [ox, oy] of [[0, 26], [0, -26], [52, 0], [-52, 0], [0, 52], [0, -52], [52, 26], [-52, 26], [52, -26], [-52, -26], [104, 0], [-104, 0], [0, 78], [0, -78], [104, 52], [-104, -52]]) {
       if (!hits(lx, ly)) break;
       lx = Math.max(w / 2 + 4, Math.min(COLS * TILE - w / 2 - 4, pill.x + ox));
       ly = Math.max(FIELD_Y + 4, Math.min(FIELD_Y + ROWS * TILE - 24, pill.y - 10 + oy));
@@ -1349,28 +1352,6 @@ function drawExitLabel(ctx, world) {
   ctx.fillText(line2, cx3, top + 42);
 }
 
-// "last seen" pill over the actors: clamped inside the field, and stepped
-// sideways when a guard is standing on the marker so the two never stack.
-function drawLastSeenLabel(ctx, world) {
-  if (world.alarm.tier < 2 || !world.lastKnown) return;
-  const x = world.lastKnown.x + FIELD_X, y = world.lastKnown.y + FIELD_Y;
-  ctx.font = 'bold 16px system-ui, sans-serif'; ctx.textAlign = 'center';
-  const lw2 = ctx.measureText('last seen').width + 14;
-  const crowded = world.guards.some(g => Math.hypot(g.x + FIELD_X - x, g.y + FIELD_Y - y) < 56);
-  const lx2 = Math.max(lw2 / 2 + 4, Math.min(COLS * TILE - lw2 / 2 - 4, x + (crowded ? 64 : 0)));
-  let ly2 = Math.max(FIELD_Y + 4, y - 44);
-  // step down when a CAM pill already owns this spot, so the two
-  // labels never stack (R3b)
-  const lsRect = { x: lx2 - lw2 / 2, y: ly2, w: lw2, h: 22 };
-  if ((world.__camLabelRects || []).some(r => lsRect.x < r.x + r.w && lsRect.x + lsRect.w > r.x && lsRect.y < r.y + r.h && lsRect.y + lsRect.h > r.y))
-    ly2 = Math.min(FIELD_Y + ROWS * TILE - 26, ly2 + 26);
-  ctx.fillStyle = 'rgba(16,8,6,0.92)';
-  ctx.fillRect(lx2 - lw2 / 2, ly2, lw2, 22);
-  ctx.strokeStyle = 'rgba(255,139,110,0.85)'; ctx.lineWidth = 1.5;
-  ctx.strokeRect(lx2 - lw2 / 2, ly2, lw2, 22);
-  ctx.fillStyle = '#ffb59e'; ctx.fillText('last seen', lx2, ly2 + 16);
-}
-
 // ENTRY label on a dark pill, drawn after guards and the vignette so it is
 // always readable even when a patrol crosses the start tile.
 function drawEntryLabel(ctx, world) {
@@ -1432,8 +1413,8 @@ export function renderField(ctx, world) {
     ctx.fillStyle = '#d8d8e0';
     ctx.beginPath(); ctx.arc(s.x + FIELD_X, s.y + FIELD_Y, 4, 0, 7); ctx.fill();
   }
-  // last known position marker (its pill label is drawn late, in
-  // drawLastSeenLabel, so no guard glyph can cover it)
+  // last known position marker: the pulsing ring alone carries it (R3c
+  // removed the "last seen" pill — one less label to stack)
   if (world.alarm.tier >= 2 && world.lastKnown) {
     const x = world.lastKnown.x + FIELD_X, y = world.lastKnown.y + FIELD_Y;
     ctx.strokeStyle = '#ff8b6e'; ctx.lineWidth = 2.5;
@@ -1448,7 +1429,6 @@ export function renderField(ctx, world) {
   drawHeardLines(ctx, world);
   world.__camLabelRects = drawCameraLabels(ctx, world);
   drawConeBlockedCallouts(ctx, world);
-  drawLastSeenLabel(ctx, world);
   drawExitLabel(ctx, world);
   drawEntryLabel(ctx, world);
   void CONE_RANGE;
